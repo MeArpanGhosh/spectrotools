@@ -1,0 +1,110 @@
+# Quick Start: HFOSC Spectrum Reduction
+
+The example notebook `examples/V1184Tau_HFOSC-2015-11-10.ipynb` demonstrates a complete reduction of an HFOSC spectrum.
+
+```python
+from spectrotools import bias
+from spectrotools import cosmic
+from spectrotools import spectrum_extractor as extractor
+from spectrotools import wavelength_calibrator as calibrator
+from spectrotools import output_saver
+```
+
+## Step 1 — Create Master Bias
+
+```python
+master_bias = bias.make_master_bias(
+    [
+        "bias1.fits",
+        "bias2.fits",
+        "bias3.fits"
+    ]
+)
+```
+
+## Step 2 — Bias Subtraction
+
+```python
+science_bias_sub = bias.subtract_bias(
+    "science.fits",
+    master_bias
+)
+```
+
+## Step 3 — Cosmic Ray Removal
+
+```python
+clean_science = cosmic.remove_cosmics(
+    science_bias_sub,
+    "science_bias_sub.fits"
+)
+```
+
+## Step 4 — Spectrum Extraction
+
+```python
+spectrum = extractor.extract_spectrum(
+    science_image,
+    arc_image,
+    aperture=10
+)
+```
+
+The extraction routine automatically:
+
+* Finds the spectral trace
+* Estimates the sky background
+* Performs Horne optimal extraction
+* Extracts the associated arc spectrum
+
+Diagnostic plots are generated throughout the process.
+
+## Step 5 — Wavelength Calibration
+
+```python
+calibrated = calibrator.run_wavelength_calibration(
+    night_flux_dict=spectrum,
+    json_ref_path="reference_solution.json",
+    ref_arc_flux_path="reference_arc.npy"
+)
+```
+
+The wavelength calibration module:
+
+* Loads a reference arc solution
+* Determines nightly flexure shifts
+* Applies polynomial wavelength mapping
+* Generates calibrated wavelength arrays
+
+## Step 6 — Save Final Spectrum
+
+```python
+output_saver.save_calibrated_spectrum(
+    calibrated,
+    "science.fits"
+)
+```
+
+The final product is a wavelength-calibrated FITS spectrum containing:
+
+* WAVELENGTH
+* FLUX
+* FLUX_ERROR
+* SKY
+
+stored as a FITS binary table extension.
+
+## HFOSC Orientation Note
+
+HFOSC data may be recorded with the spectral dispersion axis along either image dimension.
+
+For standard HFOSC observations:
+
+```python
+image.data = image.data.T
+arc_image.data = arc_image.data.T
+```
+
+before extraction when the dispersion direction is vertical.
+
+Use the `dispaxis` parameter in the example notebook to control this behavior.
