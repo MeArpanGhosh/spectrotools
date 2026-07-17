@@ -1,0 +1,11 @@
+numpy>=1.23
+scipy>=1.10
+matplotlib>=3.7
+
+astropy>=5.3
+ccdproc>=2.4
+
+astroscrappy>=1.1
+
+jupyter>=1.0
+ipykernel>=6.0
