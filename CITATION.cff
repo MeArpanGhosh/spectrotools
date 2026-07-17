@@ -1,0 +1,45 @@
+cff-version: 1.2.0
+title: "SpectroTools"
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+
+authors:
+
+* family-names: "Ghosh"
+  given-names: "Arpan"
+  affiliation: "Instituto de Radioastronomía y Astrofísica, Universidad Nacional Autónoma de México"
+
+version: "1.0.0"
+date-released: "2026-07-17"
+
+abstract: >
+SpectroTools is a Python toolkit developed for reducing and calibrating
+low-resolution spectroscopic observations obtained with the Himalayan
+Faint Object Spectrograph and Camera (HFOSC) mounted on the 2-m
+Himalayan Chandra Telescope. The package provides bias correction,
+cosmic-ray rejection, optimal extraction, wavelength calibration,
+and FITS-based output generation.
+
+keywords:
+
+* spectroscopy
+* astronomy
+* HFOSC
+* HCT
+* data reduction
+* wavelength calibration
+* optimal extraction
+* astrophysics
+
+license: MIT
+
+repository-code: "https://github.com/USERNAME/spectrotools"
+
+preferred-citation:
+type: software
+authors:
+- family-names: "Ghosh"
+given-names: "Arpan"
+title: "SpectroTools"
+version: "1.0.0"
+year: 2026
