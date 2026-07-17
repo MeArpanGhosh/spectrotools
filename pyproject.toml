@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spectrotools"
+version = "1.0.0"
+description = "HFOSC spectroscopy reduction and calibration toolkit"
+readme = "README.md"
+requires-python = ">=3.9"
+
+authors = [
+    {name = "Arpan Ghosh"}
+]
+
+license = {text = "MIT"}
+
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "astropy>=5.3",
+    "ccdproc>=2.4",
+    "astroscrappy>=1.1"
+]
+
+keywords = [
+    "astronomy",
+    "spectroscopy",
+    "HFOSC",
+    "HCT",
+    "data-reduction"
+]
