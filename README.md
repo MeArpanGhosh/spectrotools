@@ -76,7 +76,7 @@ Final outputs include:
 Clone the repository:
 
 ```bash
-git clone https://github.com/USERNAME/spectrotools.git
+git clone https://github.com/MeArpanGhosh/spectrotools.git
 cd spectrotools
 ```
 
