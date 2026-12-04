@@ -4,11 +4,31 @@ from scipy.optimize import curve_fit
 from astropy.io import fits
 from scipy.ndimage import median_filter, gaussian_filter1d
 
-def find_trace(image, order=3):
+from .report_logger import extract_grism_number, resolve_plot_prefix, save_diagnostic_plot
+
+
+def _extract_header(image):
+    """Return FITS header/meta from a CCDData-like object, if available."""
+    hdr = getattr(image, "header", None)
+    if hdr is None:
+        hdr = getattr(image, "meta", None)
+    return hdr
+
+
+def _unwrap_data_and_header(image):
+    """Extract (array, FITS header/meta) from CCDData-like objects or raw ndarrays."""
+    hdr = _extract_header(image)
+    if not isinstance(image, np.ndarray) and hasattr(image, "data"):
+        image = image.data
+    return np.asarray(image), hdr
+
+
+def find_trace(image, order=3, plot=True, plot_dir="plots", plot_prefix=None, grism=None):
     """
     Determine spectrum curvature by tracking peak centroids along the dispersion axis.
     Fits: row = polynomial(column)
     """
+    image, img_hdr = _unwrap_data_and_header(image)
     nrow, ncol = image.shape
 
     # 1. Locate the true stellar target footprint globally across the frame
@@ -52,18 +72,21 @@ def find_trace(image, order=3):
     trace = np.poly1d(coeff)
     
     
-    plt.figure(figsize=(10, 12))
-    plt.imshow(image, cmap="gray", aspect="auto", origin="upper")
-    x_fit = np.linspace(0, ncol - 1, ncol)
-    plt.plot(x_fit, trace(x_fit), color="cyan", lw=2, label=f"Polynomial Trace Fit (Order {order})")
-    plt.scatter(x,y,color="red",zorder=3,label="All Sampled Peaks",marker="+")
-    plt.scatter(x[good], y[good], color="lime", marker="o", label="Valid Centroids")
-    plt.scatter(x[~good], y[~good], color="pink", zorder=3, label="Rejected Centroids", marker="x")
-    plt.title("Spectrum Trace Map")
-    plt.xlabel("Dispersion Axis (Columns / Pixels)")
-    plt.ylabel("Spatial Axis (Rows / Pixels)")
-    plt.legend(loc="upper right")
-    plt.show()
+    if plot:
+        fig = plt.figure(figsize=(10, 12))
+        plt.imshow(image, cmap="gray", aspect="auto", origin="upper")
+        x_fit = np.linspace(0, ncol - 1, ncol)
+        plt.plot(x_fit, trace(x_fit), color="cyan", lw=2, label=f"Polynomial Trace Fit (Order {order})")
+        plt.scatter(x,y,color="red",zorder=3,label="All Sampled Peaks",marker="+")
+        plt.scatter(x[good], y[good], color="lime", marker="o", label="Valid Centroids")
+        plt.scatter(x[~good], y[~good], color="pink", zorder=3, label="Rejected Centroids", marker="x")
+        plt.title("Spectrum Trace Map")
+        plt.xlabel("Dispersion Axis (Columns / Pixels)")
+        plt.ylabel("Spatial Axis (Rows / Pixels)")
+        plt.legend(loc="upper right")
+        prefix = resolve_plot_prefix(grism=grism, header=img_hdr, plot_prefix=plot_prefix)
+        save_diagnostic_plot(fig, "trace_map", plot_dir=plot_dir, prefix=prefix)
+        plt.show()
 
     return trace
 
@@ -152,8 +175,10 @@ def extract_sky_background(image, trace, aperture=8, sky_gap=15, sky_width=8):
             
     return sky_per_pixel
 
-def plot_spatial_profile(image, trace, width=40, aperture=8, sky_gap=20, sky_width=8):
+def plot_spatial_profile(image, trace, width=40, aperture=8, sky_gap=20, sky_width=8,
+                         plot_dir="plots", plot_prefix=None, grism=None):
     """Plots the empirical cross-dispersion spatial profile with background window indicators."""
+    image, img_hdr = _unwrap_data_and_header(image)
     nrow, ncol = image.shape
     profiles = []
     
@@ -182,7 +207,7 @@ def plot_spatial_profile(image, trace, width=40, aperture=8, sky_gap=20, sky_wid
         
     mean_profile = np.mean(profiles, axis=0)
     
-    plt.figure(figsize=(10, 6))
+    fig = plt.figure(figsize=(10, 6))
     plt.plot(relative_x, mean_profile, color='magenta', lw=2, label='Spatial Profile')
     
     # Draw tracking boundaries
@@ -197,6 +222,8 @@ def plot_spatial_profile(image, trace, width=40, aperture=8, sky_gap=20, sky_wid
     plt.ylabel("Average Intensity (Counts)")
     plt.title("Spatial Light Distribution Profile Blueprint")
     plt.legend()
+    prefix = resolve_plot_prefix(grism=grism, header=img_hdr, plot_prefix=plot_prefix)
+    save_diagnostic_plot(fig, "spatial_profile", plot_dir=plot_dir, prefix=prefix)
     plt.show(block=False)
     plt.pause(3)
 
@@ -257,16 +284,31 @@ def optimal_extract(image, trace, aperture=8, gain=1.8, read_noise=6.3,
         "relative_grid": relative_grid
     }
 
-def extract_spectrum(image, arc_image, aperture=8, gain=1.8, read_noise=6.3):
+def extract_spectrum(image, arc_image, aperture=8, gain=1.8, read_noise=6.3,
+                     plot=True, plot_dir="plots", plot_prefix=None, grism=None):
     """Master high-level execution endpoint packaging routine."""
-    if hasattr(image, 'data'): image = image.data
-    if hasattr(arc_image, 'data'): arc_image = arc_image.data
+    image, img_hdr = _unwrap_data_and_header(image)
+    arc_image, arc_hdr = _unwrap_data_and_header(arc_image)
+
+    resolved_grism = grism
+    if resolved_grism is None:
+        resolved_grism = extract_grism_number(img_hdr) or extract_grism_number(arc_hdr)
+    prefix = resolve_plot_prefix(
+        grism=resolved_grism, header=img_hdr, plot_prefix=plot_prefix, extra_headers=[arc_hdr]
+    )
 
     print("Tracing science spectrum...")
-    trace = find_trace(image, order=3)
+    trace = find_trace(
+        image, order=3, plot=plot, plot_dir=plot_dir,
+        plot_prefix=prefix, grism=resolved_grism,
+    )
     
     # Structural diagnostic evaluation plot call
-    plot_spatial_profile(image, trace, width=40, aperture=aperture, sky_gap=15, sky_width=8)
+    if plot:
+        plot_spatial_profile(
+            image, trace, width=40, aperture=aperture, sky_gap=15, sky_width=8,
+            plot_dir=plot_dir, plot_prefix=prefix, grism=resolved_grism,
+        )
 
     print("Extracting sky...")
     sky = extract_sky_background(image, trace, aperture=aperture, sky_gap=15, sky_width=8)
@@ -287,10 +329,13 @@ def extract_spectrum(image, arc_image, aperture=8, gain=1.8, read_noise=6.3):
         "error": sci_results["error"],
         "sky": sky,
         "arc": arc_results["flux"],
-        "trace": trace
+        "trace": trace,
+        "grism": resolved_grism,
+        "header": img_hdr,
+        "plot_prefix": plot_prefix,
     }
 
-def plot_extracted_arrays(extract_dict):
+def plot_extracted_arrays(extract_dict, plot_dir="plots", plot_prefix=None, grism=None):
     """Plots extracted elements for processing diagnostics verification."""
     flux = extract_dict["flux"]
     sky = extract_dict["sky"]
@@ -319,5 +364,11 @@ def plot_extracted_arrays(extract_dict):
     ax[3].legend(loc='upper right')
 
     plt.tight_layout()
+    eff_grism = grism if grism is not None else extract_dict.get("grism")
+    eff_prefix = plot_prefix if plot_prefix is not None else extract_dict.get("plot_prefix")
+    prefix = resolve_plot_prefix(
+        grism=eff_grism, header=extract_dict.get("header"), plot_prefix=eff_prefix
+    )
+    save_diagnostic_plot(fig, "extracted_spectrum", plot_dir=plot_dir, prefix=prefix)
     plt.show(block=False)
     plt.pause(3)

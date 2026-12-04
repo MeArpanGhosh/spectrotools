@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectrotools"
-version = "1.0.0"
+version = "2.0.0"
 description = "HFOSC spectroscopy reduction and calibration toolkit"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -31,3 +31,6 @@ keywords = [
     "HCT",
     "data-reduction"
 ]
+
+[tool.setuptools.packages.find]
+include = ["spectrotools*"]

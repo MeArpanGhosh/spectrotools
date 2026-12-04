@@ -4,42 +4,42 @@ message: "If you use this software, please cite it using the metadata from this 
 type: software
 
 authors:
+  - family-names: "Ghosh"
+    given-names: "Arpan"
+    affiliation: "Instituto de Radioastronomía y Astrofísica, Universidad Nacional Autónoma de México"
 
-* family-names: "Ghosh"
-  given-names: "Arpan"
-  affiliation: "Instituto de Radioastronomía y Astrofísica, Universidad Nacional Autónoma de México"
-
-version: "1.0.0"
-date-released: "2026-07-17"
+version: "2.0.0"
+date-released: "2026-12-04"
 
 abstract: >
-SpectroTools is a Python toolkit developed for reducing and calibrating
-low-resolution spectroscopic observations obtained with the Himalayan
-Faint Object Spectrograph and Camera (HFOSC) mounted on the 2-m
-Himalayan Chandra Telescope. The package provides bias correction,
-cosmic-ray rejection, optimal extraction, wavelength calibration,
-and FITS-based output generation.
+  SpectroTools is a Python toolkit developed for reducing and calibrating
+  low-resolution spectroscopic observations obtained with the Himalayan
+  Faint Object Spectrograph and Camera (HFOSC) mounted on the 2-m
+  Himalayan Chandra Telescope. The package provides bias correction,
+  cosmic-ray rejection, optional halogen flat-fielding, optimal extraction,
+  wavelength calibration, atmospheric extinction and instrument response modeling,
+  photometric flux calibration, reduction logging, and FITS-based output generation.
 
 keywords:
-
-* spectroscopy
-* astronomy
-* HFOSC
-* HCT
-* data reduction
-* wavelength calibration
-* optimal extraction
-* astrophysics
+  - spectroscopy
+  - astronomy
+  - HFOSC
+  - HCT
+  - data reduction
+  - wavelength calibration
+  - flux calibration
+  - optimal extraction
+  - astrophysics
 
 license: MIT
 
 repository-code: "https://github.com/MeArpanGhosh/spectrotools"
 
 preferred-citation:
-type: software
-authors:
-- family-names: "Ghosh"
-given-names: "Arpan"
-title: "SpectroTools"
-version: "1.0.0"
-year: 2026
+  type: software
+  authors:
+    - family-names: "Ghosh"
+      given-names: "Arpan"
+  title: "SpectroTools"
+  version: "2.0.0"
+  year: 2026

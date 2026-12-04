@@ -1,0 +1,44 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+*.egg-info/
+*.egg
+dist/
+build/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Reduction logs, pickles, and diagnostic plots
+report.txt
+*.log
+*.pkl
+plots/
+*.png
+
+# Raw and reduced science FITS files (keep bundled CALSPEC standards)
+*.fits
+!calspec/*.fits
+
+# Legacy and scratch directories
+old/
+tarak/
+example/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
