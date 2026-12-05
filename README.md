@@ -1,10 +1,13 @@
 # HFOSC-spectrum_extractor
 # SpectroTools
 
+[![Documentation](https://img.shields.io/badge/docs-Quarto%20Handbook-0d6efd.svg)](https://mearpanghosh.github.io/spectrotools/)
+
 **Version:** 2.0.0
 **Instrument:** HFOSC (Himalayan Faint Object Spectrograph and Camera)
 **Telescope:** 2.0 m Himalayan Chandra Telescope (HCT)
 **Author:** Arpan Ghosh et al.
+**Handbook:** [https://mearpanghosh.github.io/spectrotools/](https://mearpanghosh.github.io/spectrotools/)
 
 ---
 

@@ -1,0 +1,109 @@
+---
+title: "2. Trace & Optimal Extraction"
+---
+
+The `spectrotools.spectrum_extractor` module locates the stellar trace across the 2D CCD, measures the parallel sky background, and performs **Horne (1986)** optimal extraction on both the science/standard target and its paired arc lamp frame.
+
+## Detector Orientation Convention
+
+`spectrum_extractor` assumes **dispersion runs along columns (axis 1)** and the **spatial slit direction runs along rows (axis 0)**. For standard HFOSC frames where the spectrum runs vertically (`dispaxis=1`), transpose both the science and arc `CCDData.data` arrays before calling `extract_spectrum`:
+
+```python
+from astropy.nddata import CCDData
+import astropy.units as u
+from spectrotools import spectrum_extractor as extractor
+
+image = CCDData.read("yj160025bias_subcosmic_clean_flat_corr.fits", unit=u.adu)
+arc_image = CCDData.read("yj160028.fits", unit=u.adu)
+
+if dispaxis == 1:
+    image.data = image.data.T.astype(float)
+    arc_image.data = arc_image.data.T.astype(float)
+```
+
+::: {.callout-note}
+### Automatic Grism Tagging When Science Headers Say `GRISM='ACTIVE'`
+Keep `image` and `arc_image` as `CCDData` objects when passing them to `extract_spectrum`. Even if the science header records `GRISM='ACTIVE'`, `extract_spectrum` inspects `arc_image.header` as a fallback to resolve `gr7` / `gr8` for non-overwriting diagnostic plot filenames.
+:::
+
+---
+
+## Step-by-Step Extraction Methodology
+
+### 1. Spectral Trace Tracking (`find_trace`)
+
+- Collapses the 2D image along the dispersion axis using `np.ma.median(image, axis=1)` to find the global spatial peak centroid.
+- Steps along the dispersion axis (`step = max(20, ncol // 20)`) and finds the peak row within a `±20` pixel search window around the global center.
+- Rejects outlier centroids using a 13-point median filter (`|y - y_med| < 5` pixels) and fits a polynomial `row = trace(column)` (default `order=3`).
+
+### 2. Parallel Sky Background Estimation (`extract_sky_background`)
+
+For every dispersion column $j$, sky windows are placed symmetrically on either side of `trace(j)` outside `aperture + sky_gap` with width `sky_width`:
+
+$$[c - a - g - w,\; c - a - g] \quad \cup \quad [c + a + g,\; c + a + g + w]$$
+
+where `aperture=8` (default, or `10` in the example), `sky_gap=15`, and `sky_width=8`. The column sky background `sky_per_pixel[j]` is the median of the combined sky-window pixels.
+
+### 3. Empirical Spatial Profile & Horne (1986) Optimal Extraction
+
+1. **Noise Variance (`estimate_variance`):** Computes physical variance in $\mathrm{ADU}^2$ per pixel from the raw (pre-sky-subtracted) counts:
+   $$\sigma^2 = \frac{\max(D_{\text{sub}} + S,\; 0)\cdot g + \sigma_{\text{rn}}^2 + \text{dark} \cdot t_{\text{exp}}}{g^2}$$
+   with defaults `gain=1.8`, `read_noise=6.3`, `dark_current=0.0`, `exptime=1.0`.
+2. **Spatial Profile Template (`build_spatial_profile`):** Samples sky-subtracted cross-dispersion slices every `sample_step=30` columns where $\mathrm{S/N} \ge 7.0$, interpolates each onto a sub-pixel relative grid centered on `trace(col)`, median-combines across dispersion, smooths with a $\sigma = 0.5\ \mathrm{pix}$ Gaussian kernel, and normalizes $\sum P = 1$ (falling back to a flat boxcar profile if $< 3$ high-S/N slices exist).
+3. **Optimal Flux & Error (`optimal_extract`):** Evaluates the normalized spatial profile $P_i$ at fractional offsets inside the extraction aperture and computes the inverse-variance weighted estimator:
+   $$F_{\text{opt}} = \frac{\sum_i P_i D_{\text{sub}, i} / \sigma_i^2}{\sum_i P_i^2 / \sigma_i^2}, \qquad \sigma_{F} = \sqrt{\frac{1}{\sum_i P_i^2 / \sigma_i^2}}$$
+
+### 4. Shared-Footprint Arc Lamp Extraction (IRAF Mode)
+
+`extract_spectrum` extracts the 1D arc spectrum from `arc_image` using `optimal_extract` with `sky_per_pixel=None` and `precomputed_profile=(profile, relative_grid)` from the science star. Extracting the arc through the exact same spatial trace and weights ensures accurate flexure alignment without introducing aperture-shift offsets.
+
+```python
+result = extractor.extract_spectrum(
+    image,
+    arc_image,
+    aperture=10,
+    gain=1.8,
+    read_noise=6.3,
+    plot=True,
+)
+extractor.plot_extracted_arrays(result)
+```
+
+`extract_spectrum` returns a dictionary containing `"flux"`, `"error"`, `"sky"`, `"arc"`, `"trace"`, plus `"grism"`, `"header"`, and `"plot_prefix"` metadata.
+
+---
+
+## Diagnostic Extraction Plots
+
+### Trace Map (`*_trace_map.png`)
+Overlays the sampled peaks (`+`), accepted centroids (green circles), median-filter rejected centroids (pink `x`), and the cubic polynomial trace fit (cyan) directly on the 2D frame.
+
+::: {.panel-tabset}
+### Grism 7 Trace Map
+![Grism 7 spectral trace map (`gr7_trace_map.png`).](assets/plots/gr7_trace_map.png){#fig-trace-gr7}
+
+### Grism 8 Trace Map
+![Grism 8 spectral trace map (`gr8_trace_map.png`).](assets/plots/gr8_trace_map.png){#fig-trace-gr8}
+:::
+
+### Spatial Light Profile (`*_spatial_profile.png`)
+Verifies that the science extraction aperture (`±aperture`) encloses the stellar wings cleanly while the orange sky windows sample clean, source-free sky background.
+
+::: {.panel-tabset}
+### Grism 7 Spatial Profile
+![Grism 7 cross-dispersion spatial profile and sky windows (`gr7_spatial_profile.png`).](assets/plots/gr7_spatial_profile.png){#fig-spatial-gr7}
+
+### Grism 8 Spatial Profile
+![Grism 8 cross-dispersion spatial profile and sky windows (`gr8_spatial_profile.png`).](assets/plots/gr8_spatial_profile.png){#fig-spatial-gr8}
+:::
+
+### Extracted 1D Arrays (`*_extracted_spectrum.png`)
+Four-panel overview of the extracted science flux, sky background, propagated $1\sigma$ error spectrum, and extracted arc lamp spectrum versus pixel coordinate.
+
+::: {.panel-tabset}
+### Grism 7 Extracted Arrays
+![Grism 7 extracted science flux, sky, error, and FeAr arc arrays (`gr7_extracted_spectrum.png`).](assets/plots/gr7_extracted_spectrum.png){#fig-ext-gr7}
+
+### Grism 8 Extracted Arrays
+![Grism 8 extracted science flux, sky, error, and FeNe arc arrays (`gr8_extracted_spectrum.png`).](assets/plots/gr8_extracted_spectrum.png){#fig-ext-gr8}
+:::

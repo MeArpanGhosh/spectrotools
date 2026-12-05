@@ -1,0 +1,98 @@
+---
+title: "Data Products, Logging & Diagnostic Plots"
+---
+
+## FITS Binary Table Output Schema
+
+SpectroTools writes 1D spectra as Multi-Extension FITS (MEF) files where **HDU 0** (`PrimaryHDU`) carries the preserved and updated observation metadata (with `NAXIS3`/`NAXIS4`/`BZERO`/`BSCALE` cleaned) and **HDU 1** (`BinTableHDU`, named `SPECTRUM`) holds the 1D spectrum table.
+
+| Column | Format (`output_saver` / `flux_calibrator`) | Units | Description |
+| --- | --- | --- | --- |
+| `WAVELENGTH` | `E` (float32) / `D` (float64) | `Angstrom` | Flexure-corrected wavelength grid |
+| `FLUX` | `E` / `D` | `Counts`, `relative counts/s`, or `1e-15 erg/(cm2 s Angstrom)` | Target spectrum |
+| `FLUX_ERROR` | `E` / `D` | Same as `FLUX` | Propagated $1\sigma$ uncertainty |
+| `SKY` | `E` / `D` | Same as `FLUX` | Parallel-window sky spectrum |
+| `INST_RESP` | `D` *(fluxcal / respc outputs)* | `response` | Fitted instrument response evaluated on `WAVELENGTH` |
+| `QUALITY` | `I` (int16) *(fluxcal / respc outputs)* | — | `0 = good`, `1 = NaN / uncalibrated` |
+
+::: {.callout-tip}
+`output_saver.save_calibrated_spectrum` writes the 4-column `*_wavecalibrated.fits` file (`WAVELENGTH`, `FLUX`, `FLUX_ERROR`, `SKY`), while `flux_calibrator.save_flux_calibrated_spectrum` writes the full 6-column `*_fluxcal.fits` or `*_respc.fits` product including `INST_RESP` and `QUALITY`.
+:::
+
+### Header Provenance Keywords
+
+| Keyword | Written By | Description |
+| --- | --- | --- |
+| `NBIAS`, `COMBINE` | `bias.py` | Number of bias frames and combination method (`MEDIAN`) |
+| `NCRPIX` | `cosmic.py` | Number of cosmic-ray pixels detected by LA-Cosmic |
+| `FLTMETH`, `FLTILUM`, `FLTBAD` | `flat.py` | Master flat continuum fit method, illumination flag, and clamped pixel `%` |
+| `FLATCOR` | `flat.py` | `T` when response-normalized flat-fielding has been applied |
+| `DATE-RED` | `output_saver.py` | UTC timestamp of 1D wavelength-calibrated reduction |
+| `CALMODE` | `flux_calibrator.py` | `ABSOLUTE` (photometry-scaled) or `RELATIVE` (shape-corrected `counts/s`) |
+| `AIRMUSED` | `flux_calibrator.py` | Airmass value used for IAO extinction correction |
+| `AMSOURCE` | `flux_calibrator.py` | Origin of airmass (`HEADER`, `ESTIMATED`, or `USER`) |
+| `PHOTBAND` | `flux_calibrator.py` | Comma-separated photometric filter(s) used for scaling |
+| `PHOTMAGS` | `flux_calibrator.py` | Comma-separated magnitudes used for scaling |
+| `PHOTSCAL` | `flux_calibrator.py` | Applied scaling model (`constant` or `linear`) |
+| `PHOTERR` | `flux_calibrator.py` | Fractional photometric zero-point uncertainty (`constant` mode) |
+| `REDUCEBY`, `DATE-FCL` | `flux_calibrator.py` | Reduction author tag and UTC creation timestamp |
+
+---
+
+## Live Reduction Logging (`report_logger.py`)
+
+`spectrotools.report_logger` mirrors `sys.stdout` to disk (`report.txt`) in real time while preserving normal terminal and Jupyter Notebook cell output.
+
+### Notebook Session API (`start_report` / `stop_report`)
+
+Ideal for multi-cell notebooks where each reduction step runs in its own cell:
+
+```python
+from spectrotools import report_logger as rlog
+
+rlog.start_report("report.txt", overwrite=True, title="HFOSC Reduction Report")
+# ... run bias, cosmic, flat, extraction, wavelength, and flux calibration ...
+rlog.stop_report()
+```
+
+`stop_report()` is also registered with `atexit`, ensuring the log buffer flushes and closes cleanly when Python exits.
+
+### Script Context Manager (`log_report`)
+
+Ideal for standalone reduction scripts:
+
+```python
+from spectrotools import report_logger as rlog
+
+with rlog.log_report("report.txt", mode="w", title="Nightly HFOSC Run"):
+    ...
+```
+
+---
+
+## Non-Overwriting Diagnostic PNG Plots
+
+Whenever `plot=True` (the default for extraction, wavelength, and flux steps, and configurable on `flat.make_master_flat`), SpectroTools saves figures automatically at `150 dpi` (`bbox_inches="tight"`) to `plot_dir="plots"` using `resolve_plot_prefix` and `save_diagnostic_plot`.
+
+### How Filename Tagging Prevents Overwrites
+
+1. **Explicit `plot_prefix`:** If provided (e.g., `plot_prefix="std_gr7"`), filenames begin with `<plot_prefix>_`.
+2. **Explicit `grism` argument:** Formats as `gr7_` or `gr8_`.
+3. **Header `GRISM` keyword:** Automatically parses `4 Grism 7` $\to$ `gr7_` and `3 Grism 8` $\to$ `gr8_` (in `extract_spectrum`, falls back to the paired arc header if the science header says `GRISM='ACTIVE'`).
+4. **Target `OBJECT` fallback:** If neither `grism` nor `GRISM` is available, uses a sanitized `OBJECT` header tag.
+
+Passing `plot_dir=None` displays figures interactively without saving PNGs to disk.
+
+### Standard Plot Inventory
+
+| Module | Function | Grism 7 Output | Grism 8 Output |
+| --- | --- | --- | --- |
+| `flat.py` | `make_master_flat` | `plots/gr7_master_flat.png` | `plots/gr8_master_flat.png` |
+| `spectrum_extractor.py` | `find_trace` | `plots/gr7_trace_map.png` | `plots/gr8_trace_map.png` |
+| `spectrum_extractor.py` | `plot_spatial_profile` | `plots/gr7_spatial_profile.png` | `plots/gr8_spatial_profile.png` |
+| `spectrum_extractor.py` | `plot_extracted_arrays` | `plots/gr7_extracted_spectrum.png` | `plots/gr8_extracted_spectrum.png` |
+| `wavelength_calibrator.py` | `calculate_nightly_shift` | `plots/gr7_arc_xcorr.png` | `plots/gr8_arc_xcorr.png` |
+| `wavelength_calibrator.py` | `run_wavelength_calibration` | `plots/gr7_wavecal_spectrum.png` | `plots/gr8_wavecal_spectrum.png` |
+| `flux_calibrator.py` | `build_instrument_response` | `plots/gr7_instrument_response.png` | `plots/gr8_instrument_response.png` |
+| `flux_calibrator.py` | `apply_response_correction` | `plots/gr7_response_corrected.png` | `plots/gr8_response_corrected.png` |
+| `flux_calibrator.py` | `calibrate_flux_with_photometry` | `plots/gr7_flux_calibrated.png` | `plots/gr8_flux_calibrated.png` |

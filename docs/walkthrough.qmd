@@ -1,0 +1,273 @@
+---
+title: "End-to-End Walkthrough"
+---
+
+This walkthrough mirrors `Example/example-notebook-v2.ipynb`, reducing multi-grism HFOSC observations of the science target **GI Tau** (`yj160025.fits` in Grism 7, `yj160026.fits` in Grism 8) alongside the spectrophotometric standard **Feige 34** (`yk100078.fits` in Grism 7, `yk100079.fits` in Grism 8).
+
+---
+
+## Step 0: Imports, Working Directory & Report Logger
+
+```python
+import os
+from pathlib import Path
+import numpy as np
+import matplotlib.pyplot as plt
+from astropy.nddata import CCDData
+import astropy.units as u
+
+from spectrotools import bias
+from spectrotools import cosmic
+from spectrotools import flat
+from spectrotools import spectrum_extractor as extractor
+from spectrotools import wavelength_calibrator as calibrator
+from spectrotools import flux_calibrator as fc
+from spectrotools import report_logger as rlog
+from spectrotools import output_saver
+
+# Run from the directory containing your FITS data
+data_directory = Path.cwd()
+if (data_directory / "Example").is_dir() and data_directory.name not in ("Example", "example"):
+    data_directory = data_directory / "Example"
+os.chdir(data_directory)
+
+rlog.start_report("report.txt", overwrite=True, title="HFOSC Reduction Report")
+```
+
+Configure the run dictionary with bias, science/standard, arc, and halogen flat frames:
+
+```python
+pipeline_config = {
+    "bias_files": ["yj160010.fits", "yj160029.fits", "yj160036.fits"],
+    "science_raw": ["yj160025.fits", "yj160026.fits", "yk100078.fits", "yk100079.fits"],
+    "arc_raw": ["yj160028.fits", "yj160027.fits", "yk100081.fits", "yk100080.fits"],
+    "flat_files": [
+        "yk100082.fits", "yk100083.fits", "yk100084.fits",  # Grism 7 halogen flats
+        "yk100085.fits", "yk100086.fits", "yk100087.fits",  # Grism 8 halogen flats
+    ],
+    "dispaxis": 1,   # 1 = vertical dispersion (transpose before extraction)
+    "aperture": 10,
+    "show_plots": True,
+}
+```
+
+---
+
+## Step 1: Master Bias Creation
+
+```python
+master_bias = bias.make_master_bias(pipeline_config["bias_files"])
+```
+
+Expected console/report output:
+
+```text
+Master Bias Statistics
+--------------------------------------------------
+Shape          : 3500 x 250
+Total Pixels   : 875,000
+Minimum        : 0.000
+Maximum        : 636.000
+Mean           : 497.818
+Median         : 499.000
+Stand. Dev.    : 32.704
+--------------------------------------------------
+```
+
+---
+
+## Step 2: Bias Subtraction, LA-Cosmic & Optional Flat-Fielding
+
+For each exposure (illustrated here for Grism 7 science `yj160025.fits`; repeat with the Grism 8 slice `flat_files[3:]` for `yj160026.fits` and standards `yk100078.fits`, `yk100079.fits`):
+
+```python
+# 1. Bias subtraction
+sci_raw = pipeline_config["science_raw"][0]
+bias.subtract_bias(sci_raw, master_bias)
+sci_bias_sub_path = sci_raw[:-5] + "bias_sub.fits"
+
+# 2. LA-Cosmic rejection
+sci_ccd = CCDData.read(sci_bias_sub_path, unit=u.adu)
+clean_sci = cosmic.remove_cosmics(sci_ccd, sci_bias_sub_path)
+sci_clean_path = sci_bias_sub_path[:-5] + "cosmic_clean.fits"
+
+# 3. Optional halogen flat-fielding
+master_flat_gr7 = flat.make_master_flat(
+    flat_files=pipeline_config["flat_files"][0:3],
+    master_bias=master_bias,
+    poly_deg=9,
+    plot=pipeline_config["show_plots"],
+)
+sci_flat_path = sci_clean_path[:-5] + "_flat_corr.fits"
+science_flat = flat.apply_flat(clean_sci, master_flat_gr7, output_file=sci_flat_path)
+```
+
+Expected console/report output:
+
+```text
+[Flat] Built normalized master flat from 3 frame(s) (method=poly, illum_norm=True, median=1.0000, std=0.0511, clamped=3505 px / 0.40%).
+[Plot] Saved diagnostic plot to: plots/gr7_master_flat.png
+[Flat] WARNING: Header mismatch for GRISM: image='ACTIVE' vs master_flat='4 Grism 7'.
+[Flat] Saved flat-fielded frame to: yj160025bias_subcosmic_clean_flat_corr.fits
+```
+
+::: {.panel-tabset}
+### Grism 7 Master Flat
+![Normalized Grism 7 halogen master flat (`gr7_master_flat.png`).](assets/plots/gr7_master_flat.png)
+
+### Grism 8 Master Flat
+![Normalized Grism 8 halogen master flat (`gr8_master_flat.png`).](assets/plots/gr8_master_flat.png)
+:::
+
+---
+
+## Step 3: Optimal Extraction & Wavelength Calibration
+
+Transpose `CCDData.data` when `dispaxis == 1`, extract both target and paired arc, run `run_wavelength_calibration` with `grism=7` or `grism=8`, and save the 1D FITS table:
+
+```python
+image = CCDData.read(sci_flat_path, unit=u.adu)
+arc_image = CCDData.read(pipeline_config["arc_raw"][0], unit=u.adu)
+
+if pipeline_config["dispaxis"] == 1:
+    image.data = image.data.T.astype(float)
+    arc_image.data = arc_image.data.T.astype(float)
+
+extracted = extractor.extract_spectrum(
+    image,
+    arc_image,
+    aperture=pipeline_config["aperture"],
+)
+extractor.plot_extracted_arrays(extracted)
+
+wavecal = calibrator.run_wavelength_calibration(
+    night_flux_dict=extracted,
+    grism=7,
+    plot=pipeline_config["show_plots"],
+)
+output_saver.save_calibrated_spectrum(wavecal, sci_raw)
+```
+
+Expected console/report output (Grism 7 and Grism 8):
+
+```text
+--- Running Nightly Wavelength Calibration ---
+Using Grism 7 reference JSON: fearlamp_reference.json
+Using Grism 7 reference arc : master_FeAr_reference_arc_profile.npy
+Successfully loaded 18 calibration lines.
+Wavelength RMS residual: 0.0038 Å
+[Plot] Saved diagnostic plot to: plots/gr7_arc_xcorr.png
+Calculated instrumental flexure shift: +0.00 pixels
+...
+Wavelength solution generated. Range: 7941.36Å to 2802.62Å
+[Plot] Saved diagnostic plot to: plots/gr7_wavecal_spectrum.png
+Successfully saved finalized spectrum to: yj160025_wavecalibrated.fits
+```
+
+::: {.panel-tabset}
+### Grism 7 Trace & Extraction
+![Grism 7 spectral trace map (`gr7_trace_map.png`).](assets/plots/gr7_trace_map.png)
+
+![Grism 7 cross-dispersion profile (`gr7_spatial_profile.png`).](assets/plots/gr7_spatial_profile.png)
+
+![Grism 7 extracted arrays (`gr7_extracted_spectrum.png`).](assets/plots/gr7_extracted_spectrum.png)
+
+### Grism 8 Trace & Extraction
+![Grism 8 spectral trace map (`gr8_trace_map.png`).](assets/plots/gr8_trace_map.png)
+
+![Grism 8 cross-dispersion profile (`gr8_spatial_profile.png`).](assets/plots/gr8_spatial_profile.png)
+
+![Grism 8 extracted arrays (`gr8_extracted_spectrum.png`).](assets/plots/gr8_extracted_spectrum.png)
+:::
+
+::: {.panel-tabset}
+### Grism 7 Wavecal
+![Grism 7 FeAr arc cross-correlation (`gr7_arc_xcorr.png`).](assets/plots/gr7_arc_xcorr.png)
+
+![Grism 7 wavelength-calibrated spectrum (`gr7_wavecal_spectrum.png`).](assets/plots/gr7_wavecal_spectrum.png)
+
+### Grism 8 Wavecal
+![Grism 8 FeNe arc cross-correlation (`gr8_arc_xcorr.png`).](assets/plots/gr8_arc_xcorr.png)
+
+![Grism 8 wavelength-calibrated spectrum (`gr8_wavecal_spectrum.png`).](assets/plots/gr8_wavecal_spectrum.png)
+:::
+
+---
+
+## Step 4: Instrument Response & Photometric Flux Calibration
+
+After generating `yk100078_wavecalibrated.fits` (Feige 34, Grism 7) and `yk100079_wavecalibrated.fits` (Feige 34, Grism 8), build the instrument response and flux-calibrate both science grisms:
+
+```python
+# Example shown for Grism 8 (repeat identically with yk100078 / yj160025 for Grism 7)
+std_fits = Path("yk100079_wavecalibrated.fits")
+sci_fits = Path("yj160026_wavecalibrated.fits")
+
+resp = fc.build_instrument_response(
+    std_input=std_fits,
+    grism=None,          # Auto-detects Grism 7 or 8 from header
+    plot=True,
+    interactive=False,
+)
+
+respc = fc.apply_response_correction(
+    sci_input=sci_fits,
+    resp_dict=resp,
+    plot=True,
+    interactive=False,
+)
+
+final = fc.finalize_flux_calibration(
+    respc_result=respc,
+    photometry={"V": (13.70, 0.02), "R": (12.15, 0.02), "I": (11.06, 0.02)},
+    mode="linear",       # or "constant" (default)
+    plot=True,
+    interactive=False,
+)
+
+suffix = "_fluxcal" if final["absolute_calibration"] else "_respc"
+out_fits = sci_fits.with_name(f"{sci_fits.stem}{suffix}.fits")
+fc.save_flux_calibrated_spectrum(final, output_file=str(out_fits))
+
+rlog.stop_report()
+```
+
+Expected console/report output (Grism 8):
+
+```text
+--- Building Instrument Response Curve ---
+  [Airmass] standard star: not in header -> estimating from RA/Dec and UT date/time for IAO Hanle (HCT)
+  [Airmass] standard star: ESTIMATED 1.138  (start 1.148, mid 1.138, end 1.129; alt_mid 61.4 deg; UT start 2015-11-10 23:43:03.000)
+  [Extinction] Applied atmospheric correction (AIRMASS = 1.138, ESTIMATED)
+  CALSPEC degraded to R = 1200 (FWHM = lambda/R).
+[Plot] Saved diagnostic plot to: plots/gr8_instrument_response.png
+--- Applying Instrument Response Correction ---
+  [Airmass] science spectrum: not in header -> estimating from RA/Dec and UT date/time for IAO Hanle (HCT)
+  [Airmass] science spectrum: ESTIMATED 1.026  (start 1.017, mid 1.025, end 1.037; alt_mid 77.3 deg; UT start 2015-10-16 22:05:45.000)
+  [Extinction] Applied atmospheric correction (AIRMASS = 1.026, ESTIMATED)
+  429/3500 pixels set to NaN (outside response range or invalid).
+[Plot] Saved diagnostic plot to: plots/gr8_response_corrected.png
+--- Photometric Flux Calibration (Mode: LINEAR) ---
+  V       (5450 A): Mag 13.70 -> Flux 1.202e-03 [10^-11 erg/s/cm2/A]
+  R       (6410 A): Mag 12.15 -> Flux 3.005e-03 [10^-11 erg/s/cm2/A]
+  I       (7980 A): Mag 11.06 -> Flux 4.242e-03 [10^-11 erg/s/cm2/A]
+...
+[Plot] Saved diagnostic plot to: plots/gr8_flux_calibrated.png
+Saved spectrum to: yj160026_wavecalibrated_fluxcal.fits
+```
+
+::: {.panel-tabset}
+### Grism 7 Flux Calibration
+![Grism 7 instrument response (`gr7_instrument_response.png`).](assets/plots/gr7_instrument_response.png)
+
+![Grism 7 response-corrected spectrum (`gr7_response_corrected.png`).](assets/plots/gr7_response_corrected.png)
+
+![Grism 7 final flux-calibrated spectrum (`gr7_flux_calibrated.png`).](assets/plots/gr7_flux_calibrated.png)
+
+### Grism 8 Flux Calibration
+![Grism 8 instrument response (`gr8_instrument_response.png`).](assets/plots/gr8_instrument_response.png)
+
+![Grism 8 response-corrected spectrum (`gr8_response_corrected.png`).](assets/plots/gr8_response_corrected.png)
+
+![Grism 8 final flux-calibrated spectrum (`gr8_flux_calibrated.png`).](assets/plots/gr8_flux_calibrated.png)
+:::

@@ -1,0 +1,167 @@
+---
+title: "4. Extinction, Instrument Response & Flux Calibration"
+---
+
+The `spectrotools.flux_calibrator` module corrects wavelength-calibrated 1D spectra for atmospheric extinction at **IAO Hanle (HCT)**, removes the instrumental throughput signature using a bundled **CALSPEC** spectrophotometric standard, and optionally scales the spectrum onto physical flux density units ($10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$) using broadband photometry.
+
+::: {.callout-note}
+### Explicit Quality Flagging (No Silent Zeros)
+Pixels outside the fitted instrument-response wavelength range, or where the response is non-positive / non-finite, are returned as **`NaN`** and flagged with `QUALITY = 1` (`0 = good`, `1 = bad`). They are never silently replaced with `0.0`.
+:::
+
+---
+
+## 1. Atmospheric Extinction & Airmass Resolution
+
+### Extinction Curve
+
+Bundled at `calspec/iao_extinction.dat` (`DEFAULT_EXT_FILE`, resolved portably via `Path(__file__).resolve().parent.parent / "calspec"`), the IAO Hanle atmospheric extinction curve $k_\lambda$ ($\mathrm{mag\ airmass^{-1}}$) is linearly interpolated onto the spectrum's wavelength grid and applied to flux, error, and sky arrays:
+
+$$F_{\text{corr}}(\lambda) = F(\lambda) \times 10^{0.4\, k_\lambda\, X}$$
+
+### Two-Way Airmass Resolution (`resolve_airmass`)
+
+`_extinction_correct` resolves airmass $X$ in priority order:
+
+1. **Explicit `airmass` argument** (`AMSOURCE = "USER"`, validated $1 \le X \le 10$).
+2. **FITS Header lookup** (`AMSOURCE = "HEADER"`): checks `AIRMASS`, `AIRMASS0`, `SECZ`, and `AMASS`.
+3. **RA/Dec + UT exposure-averaged estimation** (`AMSOURCE = "ESTIMATED"`): if header airmass is absent (as in standard HFOSC headers), `estimate_airmass` reads `RA`, `DEC`, `DATE-OBS` + `TM_START`/`UT`/`UTSTART`/`TIME-OBS`, and `EXPTIME` for `HCT_SITE` (`lat = 32.7794°`, `lon = 78.9642°`, `height = 4500.0 m`). It computes geometric altitude at exposure start, midpoint, and end, converts via **Pickering (2002)**:
+   $$X(h) = \frac{1}{\sin\!\left(h + \frac{244}{165 + 47\, h^{1.1}}\right)}$$
+   and integrates via Stetson's midpoint rule $X = (X_0 + 4 X_m + X_1) / 6$.
+4. **Interactive prompt fallback** (only when `interactive=True`).
+
+The resolved airmass and its provenance are stored in `AIRMUSED` and `AMSOURCE`.
+
+---
+
+## 2. Instrument Response Modeling (`build_instrument_response`)
+
+### CALSPEC Standards & Resolution Degradation
+
+Two STIS/NICMOS CALSPEC standards are bundled in `calspec/`:
+
+- `calspec/feige34_stis_006.fits` (`DEFAULT_CALSPEC_FITS`)
+- `calspec/feige110_stisnic_008.fits`
+
+To match HFOSC's spectral resolving power ($R = \lambda / \mathrm{FWHM} = 1200$, `HFOSC_RESOLUTION`), `_degrade_to_resolution` resamples the overlapping CALSPEC flux onto a uniform $\ln \lambda$ grid and applies a Gaussian convolution with $\sigma_{\ln \lambda} = (R \cdot 2.35482)^{-1}$.
+
+### Telluric Masking & Continuum Fitting
+
+1. The extinction-corrected standard-star count rate ($\text{flux} / \text{EXPTIME}$) is divided by the degraded CALSPEC spectrum and optionally median-normalized (`normalize_response=True`).
+2. Edge regions and major telluric absorption bands are masked per grism (`DEFAULT_GRISM_MASKS`):
+
+| Grism | Usable Fit Range (Å) | Masked Telluric / Edge Intervals (Å) |
+| --- | --- | --- |
+| **Grism 7** | `4000 – 7590` | `(0, 4000)`, `(6830, 6950)`, `(7160, 7340)`, `(7590, 99999)` |
+| **Grism 8** | `5240 – 9180` | `(0, 5240)`, `(6830, 6950)`, `(7160, 7340)`, `(7560, 7730)`, `(8050, 8310)`, `(9180, 99999)` |
+
+3. To prevent deep telluric troughs from pulling down the running filter near mask boundaries, masked pixels are linearly bridged before applying a running median filter (`scipy.ndimage.percentile_filter(..., percentile=50, size=filter_size)` with `filter_size=350`), and a smooth polynomial (`poly_deg=10`) is fitted over the unmasked pixels inside `fit_range`.
+
+### Applying Response Correction (`apply_response_correction`)
+
+Corrects the science target for atmospheric extinction, converts to count rate ($\text{EXPTIME}$), and divides by `response_poly(wave)` within `fit_range` (clamping `response <= 1e-12` or out-of-range pixels to `NaN` with `QUALITY = 1`).
+
+```python
+from spectrotools import flux_calibrator as fc
+
+resp = fc.build_instrument_response(
+    std_input="yk100078_wavecalibrated.fits",
+    grism=None,          # Auto-detects Grism 7 or 8 from FITS header
+    plot=True,
+    interactive=False,
+)
+
+respc = fc.apply_response_correction(
+    sci_input="yj160025_wavecalibrated.fits",
+    resp_dict=resp,
+    plot=True,
+    interactive=False,
+)
+```
+
+---
+
+## 3. Photometric Flux Calibration (`finalize_flux_calibration`)
+
+Slit losses and non-photometric sky conditions mean a long-slit standard star establishes the **relative spectral shape**, while contemporaneous broadband photometry sets the **absolute flux scale**.
+
+### Supported Photometric Systems & Zero-Points
+
+`ZP_FLUX_DICT` stores zero-magnitude flux densities $f_{\lambda,0}$ in units of $10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$:
+
+| System | Band | Effective / Pivot $\lambda$ (Å) | $f_{\lambda,0}$ ($10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$) | Aliases |
+| --- | --- | --- | --- | --- |
+| **Vega (Bessell 1998)** | `U` | `3660.0` | `417.5` | — |
+| **Vega (Bessell 1998)** | `B` | `4380.0` | `632.0` | — |
+| **Vega (Bessell 1998)** | `V` | `5450.0` | `363.1` | — |
+| **Vega (Bessell 1998)** | `R` | `6410.0` | `217.7` | — |
+| **Vega (Bessell 1998)** | `I` | `7980.0` | `112.6` | — |
+| **Vega (Gaia)** | `GAIA-BP` | `5035.75` | `407.852` | — |
+| **Vega (Gaia)** | `GAIA-G` | `5822.39` | `250.386` | — |
+| **Vega (Gaia)** | `GAIA-RP` | `7619.96` | `126.902` | — |
+| **AB (ZTF)** | `ZTF-g` | Pivot $\lambda_{\text{piv}}$ | `475.724` | `zg`, `ztfg` |
+| **AB (ZTF)** | `ZTF-r` | Pivot $\lambda_{\text{piv}}$ | `264.344` | `zr`, `ztfr` |
+| **AB (ZTF)** | `ZTF-i` | Pivot $\lambda_{\text{piv}}$ | `175.867` | `zi`, `ztfi` |
+
+For ZTF AB bands, `ZP_WAVE_DICT` computes the exact pivot wavelength $\lambda_{\text{piv}} = \sqrt{f_{\nu,\text{AB}}\, c / f_{\lambda,0}}$ where $f_{\nu,\text{AB}} = 3.631 \times 10^{-20}\ \mathrm{erg\ s^{-1}\ cm^{-2}\ Hz^{-1}}$.
+
+### Scaling Modes & Relative Fallback
+
+For each usable band inside the grism's wavelength range, `calibrate_flux_with_photometry` measures the spectrum's median-filtered continuum (`continuum_window=350`) at the filter wavelength and computes the scale ratio $S_i = f_{\text{spec,cont}}(\lambda_i) / f_{\text{phot},i}$:
+
+- **`mode="constant"` (default):** Recommended for single-band scaling (`V` or `ZTF-r`) or multi-band consistency. Computes the inverse-variance weighted mean in log space:
+  $$\ln S_{\text{master}} = \frac{\sum w_i \ln S_i}{\sum w_i}, \qquad w_i = \left(\frac{\sigma_{f,i}}{f_{\text{phot},i}}\right)^{-2}$$
+  recording `PHOTERR` and printing $S_{\text{blue}} / S_{\text{red}}$ as a color consistency check.
+- **`mode="linear"`:** Fits a straight-line tilt $S(\lambda) = a \lambda + b$ across $\ge 2$ bands (automatically falling back to `"constant"` if fewer than 2 usable bands remain, and holding flat outside the anchor span unless `linear_extrapolate=True`).
+- **Relative fallback (`photometry=None`):** If no usable photometry is provided (or interactive prompt is skipped), `finalize_flux_calibration` returns `absolute_calibration=False` and keeps the spectrum in response-corrected relative `counts/s` (`CALMODE = "RELATIVE"`).
+
+Absolute outputs are scaled by $10^{4}$ to standard $10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$ units (`CALMODE = "ABSOLUTE"`).
+
+```python
+final = fc.finalize_flux_calibration(
+    respc_result=respc,
+    photometry={"V": (13.70, 0.02), "R": (12.15, 0.02)},
+    mode="constant",
+    plot=True,
+    interactive=False,
+)
+suffix = "_fluxcal" if final["absolute_calibration"] else "_respc"
+fc.save_flux_calibrated_spectrum(final, f"yj160025_wavecalibrated{suffix}.fits")
+```
+
+---
+
+## Diagnostic Flux Calibration Figures
+
+### Instrument Response (`*_instrument_response.png`)
+Top panel: extinction-corrected standard star counts; bottom panel: raw response ratio (teal), excluded telluric/edge masks (grey bands), and fitted continuum polynomial (orange).
+
+::: {.panel-tabset}
+### Grism 7 Response
+![Grism 7 instrument response curve from Feige 34 (`gr7_instrument_response.png`).](assets/plots/gr7_instrument_response.png){#fig-resp-gr7}
+
+### Grism 8 Response
+![Grism 8 instrument response curve from Feige 34 (`gr8_instrument_response.png`).](assets/plots/gr8_instrument_response.png){#fig-resp-gr8}
+:::
+
+### Response-Corrected Target (`*_response_corrected.png`)
+Shape-corrected science spectrum on the relative `counts s^-1` scale prior to photometric anchoring, with uncalibrated ends masked to `NaN`.
+
+::: {.panel-tabset}
+### Grism 7 Response-Corrected
+![Response-corrected Grism 7 target spectrum (`gr7_response_corrected.png`).](assets/plots/gr7_response_corrected.png){#fig-respc-gr7}
+
+### Grism 8 Response-Corrected
+![Response-corrected Grism 8 target spectrum (`gr8_response_corrected.png`).](assets/plots/gr8_response_corrected.png){#fig-respc-gr8}
+:::
+
+### Final Flux-Calibrated Spectrum (`*_flux_calibrated.png`)
+Final spectrum in $10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$ with $\pm 1\sigma$ uncertainty shading and crimson photometric anchor markers.
+
+::: {.panel-tabset}
+### Grism 7 Flux-Calibrated
+![Flux-calibrated Grism 7 target spectrum (`gr7_flux_calibrated.png`).](assets/plots/gr7_flux_calibrated.png){#fig-flux-gr7}
+
+### Grism 8 Flux-Calibrated
+![Flux-calibrated Grism 8 target spectrum (`gr8_flux_calibrated.png`).](assets/plots/gr8_flux_calibrated.png){#fig-flux-gr8}
+:::

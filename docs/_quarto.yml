@@ -1,0 +1,59 @@
+project:
+  type: website
+  output-dir: _site
+
+website:
+  title: "SpectroTools"
+  site-url: "https://mearpanghosh.github.io/spectrotools"
+  repo-url: "https://github.com/MeArpanGhosh/spectrotools"
+  repo-actions: [source, issue]
+  search: true
+  page-navigation: true
+  navbar:
+    pinned: true
+    right:
+      - icon: github
+        href: https://github.com/MeArpanGhosh/spectrotools
+        aria-label: GitHub repository
+  sidebar:
+    style: "docked"
+    search: true
+    contents:
+      - text: "Overview & Quickstart"
+        href: index.qmd
+      - section: "Reduction Pipeline"
+        contents:
+          - text: "1. Bias, Cosmics & Flats"
+            href: preprocessing.qmd
+          - text: "2. Trace & Optimal Extraction"
+            href: extraction.qmd
+          - text: "3. Wavelength Calibration"
+            href: wavelength.qmd
+          - text: "4. Extinction & Flux Calibration"
+            href: flux.qmd
+      - section: "Outputs & Reference"
+        contents:
+          - text: "FITS Products, Logging & Plots"
+            href: outputs.qmd
+          - text: "End-to-End Walkthrough"
+            href: walkthrough.qmd
+          - text: "API Reference"
+            href: api.qmd
+  page-footer:
+    left: "SpectroTools v2.0.0 — HFOSC / 2.0 m HCT Spectroscopic Reduction Handbook"
+    right: "MIT License © 2026 Arpan Ghosh"
+
+format:
+  html:
+    theme:
+      light: cosmo
+      dark: darkly
+    css: styles.css
+    toc: true
+    toc-depth: 3
+    code-copy: true
+    code-overflow: wrap
+    html-math-method: mathjax
+
+execute:
+  enabled: false

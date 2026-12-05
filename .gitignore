@@ -19,6 +19,12 @@ report.txt
 plots/
 *.png
 
+# Quarto documentation build artifacts and tracked handbook assets
+docs/_site/
+docs/.quarto/
+!docs/assets/
+!docs/assets/**
+
 # Raw and reduced science FITS files (keep bundled CALSPEC standards)
 *.fits
 !calspec/*.fits

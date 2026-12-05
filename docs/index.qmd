@@ -1,0 +1,106 @@
+---
+title: "SpectroTools v2.0.0"
+subtitle: "HFOSC Long-Slit Spectroscopic Reduction & Calibration Handbook (2.0 m HCT)"
+---
+
+::: {.hero-banner}
+**SpectroTools** is a transparent, reproducible Python reduction and calibration toolkit designed for low-resolution long-slit spectroscopic observations obtained with the **Himalayan Faint Object Spectrograph and Camera (HFOSC)** on the **2.0 m Himalayan Chandra Telescope (HCT)**, IAO Hanle.
+
+Version **2.0.0** expands the v1.0 extraction and arc-calibration pipeline with **optional halogen flat-fielding**, **IAO Hanle atmospheric extinction**, **resolution-degraded CALSPEC instrument response modeling**, **photometric flux calibration** (Bessell, Gaia, and ZTF), **live reduction logging** (`report.txt`), and **grism-tagged diagnostic PNG plots**.
+:::
+
+## Pipeline Architecture
+
+Every step preserves FITS header provenance and passes either in-memory Python objects (`CCDData` / dictionaries) or standard FITS products cleanly to the next stage:
+
+```{mermaid}
+flowchart TD
+    A[Raw Science, Standard, Bias, Flat & Arc FITS] --> B[Master Bias & Bias Subtraction<br/>bias.py]
+    B --> C[LA-Cosmic Ray Rejection<br/>cosmic.py]
+    C --> D[Optional Halogen Flat-Fielding<br/>flat.py]
+    D --> E[Spectral Trace & Horne 1986 Optimal Extraction<br/>spectrum_extractor.py]
+    E --> F[Grism 7 FeAr / Grism 8 FeNe Wavelength Calibration<br/>wavelength_calibrator.py]
+    F --> G[1D Wavelength-Calibrated FITS<br/>output_saver.py]
+    G --> H[Atmospheric Extinction & CALSPEC Response<br/>flux_calibrator.py]
+    H --> I[Photometric Flux Calibration or Relative Counts/s<br/>flux_calibrator.py]
+    I --> J[Final 1D FITS + report.txt + Grism-Tagged PNGs<br/>report_logger.py]
+```
+
+## Installation
+
+Clone the repository from GitHub and install `spectrotools` in editable mode so bundled `calibration/` arc solutions and `calspec/` standard-star references resolve automatically:
+
+```bash
+git clone https://github.com/MeArpanGhosh/spectrotools.git
+cd spectrotools
+pip install -e .
+```
+
+Core runtime dependencies (`pyproject.toml`): `numpy>=1.23`, `scipy>=1.10`, `matplotlib>=3.7`, `astropy>=5.3`, `ccdproc>=2.4`, and `astroscrappy>=1.1`. For running the example notebook interactively, also install `jupyter`.
+
+## Quickstart
+
+```python
+from astropy.nddata import CCDData
+import astropy.units as u
+from spectrotools import (
+    bias, cosmic, flat, spectrum_extractor as extractor,
+    wavelength_calibrator as calibrator, flux_calibrator as fc,
+    output_saver, report_logger as rlog,
+)
+
+# 0. Start mirroring stdout to report.txt
+rlog.start_report("report.txt", overwrite=True, title="HFOSC Reduction Report")
+
+# 1. Bias, cosmic-ray removal, and optional halogen flat-fielding
+master_bias = bias.make_master_bias(["bias1.fits", "bias2.fits", "bias3.fits"])
+sci_bias_sub = bias.subtract_bias("science.fits", master_bias)
+sci_clean = cosmic.remove_cosmics(sci_bias_sub, "sciencebias_sub.fits")
+
+master_flat = flat.make_master_flat(["flat1.fits", "flat2.fits", "flat3.fits"], master_bias=master_bias, plot=True)
+sci_flat = flat.apply_flat(sci_clean, master_flat, output_file="science_flat_corr.fits")
+
+# 2. Transpose if dispersion runs vertically (dispaxis=1) and extract 1D spectra
+arc_ccd = CCDData.read("arc.fits", unit=u.adu)
+sci_flat.data = sci_flat.data.T.astype(float)
+arc_ccd.data = arc_ccd.data.T.astype(float)
+
+extracted = extractor.extract_spectrum(sci_flat, arc_ccd, aperture=10)
+extractor.plot_extracted_arrays(extracted)
+
+# 3. Wavelength calibration (built-in Grism 7 FeAr or Grism 8 FeNe) and save
+wavecal = calibrator.run_wavelength_calibration(extracted, grism=7, plot=True)
+output_saver.save_calibrated_spectrum(wavecal, "science.fits")
+
+# 4. Extinction, instrument response, and photometric flux calibration
+resp = fc.build_instrument_response("std_wavecalibrated.fits", plot=True)
+respc = fc.apply_response_correction("science_wavecalibrated.fits", resp, plot=True)
+final = fc.finalize_flux_calibration(respc, photometry={"V": (13.70, 0.02), "R": (12.15, 0.02)}, plot=True)
+fc.save_flux_calibrated_spectrum(final, "science_fluxcal.fits")
+
+rlog.stop_report()
+```
+
+## Showcase Output: Final Flux-Calibrated Spectra
+
+Running the full v2.0.0 pipeline on the example dataset (`GI_Tau` calibrated against `Feige 34`) produces non-overwriting diagnostic PNGs for both Grism 7 and Grism 8 alongside `report.txt`:
+
+::: {.panel-tabset}
+### Grism 7 (Blue / Optical)
+![Final flux-calibrated Grism 7 spectrum of GI Tau scaled to photometry.](assets/plots/gr7_flux_calibrated.png){#fig-home-gr7}
+
+### Grism 8 (Red / NIR)
+![Final flux-calibrated Grism 8 spectrum of GI Tau scaled to photometry.](assets/plots/gr8_flux_calibrated.png){#fig-home-gr8}
+:::
+
+## Handbook Contents
+
+| Chapter | Scope |
+| --- | --- |
+| [1. Bias, Cosmics & Flats](preprocessing.qmd) | Master bias, LA-Cosmic defaults, and optional halogen flat-field normalization |
+| [2. Trace & Optimal Extraction](extraction.qmd) | Trace tracking, sky windows, Horne (1986) extraction, and shared-footprint arcs |
+| [3. Wavelength Calibration](wavelength.qmd) | Built-in Grism 7/8 arc templates, cross-correlation flexure, and dispersion checks |
+| [4. Extinction & Flux Calibration](flux.qmd) | IAO Hanle extinction, airmass estimation, CALSPEC response, and Vega/AB photometry |
+| [FITS Products, Logging & Plots](outputs.qmd) | Binary table schema, provenance headers, `report.txt` logging, and plot naming |
+| [End-to-End Walkthrough](walkthrough.qmd) | Complete multi-grism tutorial matching `Example/example-notebook-v2.ipynb` |
+| [API Reference](api.qmd) | Full parameter and return summary for all 8 modules in `spectrotools.__all__` |

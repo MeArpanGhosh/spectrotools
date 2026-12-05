@@ -1,0 +1,129 @@
+---
+title: "1. Preprocessing: Bias, Cosmics & Optional Flat-Fielding"
+---
+
+## Recommended Order of Operations
+
+SpectroTools executes 2D CCD preprocessing in the following order:
+
+$$\text{raw frame} \xrightarrow{\text{bias.py}} \text{bias-subtracted} \xrightarrow{\text{cosmic.py}} \text{cosmic-cleaned} \xrightarrow{\text{flat.py}} \text{flat-fielded} \xrightarrow{\text{extraction}}$$
+
+::: {.callout-important}
+### Why Flat-Fielding Runs *After* Cosmic-Ray Rejection
+`astroscrappy.detect_cosmics` models pixel noise variance from **raw bias-subtracted ADU counts** using the physical detector gain and read noise. Dividing by a flat field *before* LA-Cosmic alters pixel-to-pixel ADU statistics and can distort cosmic-ray detection thresholds. Because the master flat produced by `flat.py` is normalized around $1.0$, dividing afterward preserves the count scale required by Horne's (1986) optimal extraction variance model.
+:::
+
+---
+
+## Master Bias & Bias Subtraction (`bias.py`)
+
+### Creating the Master Bias
+
+`bias.make_master_bias(files)` reads each zero-exposure frame as `CCDData` (`unit=u.adu`), combines them with `ccdproc.combine(..., method="median", sigma_clip=True)`, prints image statistics (`min`, `max`, `mean`, `median`, `std`), records `NBIAS`, `COMBINE`, `BIAS1..N`, and `DATE` in the FITS header, writes `master_biaspython.fits`, and displays the 2D master bias.
+
+```python
+from spectrotools import bias
+
+master_bias = bias.make_master_bias([
+    "yj160010.fits",
+    "yj160029.fits",
+    "yj160036.fits",
+])
+```
+
+### Subtracting Bias from Frames
+
+`bias.subtract_bias(image_name, master_bias)` subtracts the master bias via `ccdproc.subtract_bias`, propagates the original header (stripping `NAXIS3`/`NAXIS4` if present), writes `<stem>bias_sub.fits`, and returns the bias-subtracted `CCDData` object.
+
+```python
+bias_sub_sci = bias.subtract_bias("yj160025.fits", master_bias)
+```
+
+---
+
+## Cosmic-Ray Rejection (`cosmic.py`)
+
+`cosmic.remove_cosmics(image, image_name)` cleans cosmic-ray hits using the LA-Cosmic algorithm (`astroscrappy.detect_cosmics`) configured for standard HFOSC detector parameters:
+
+| Parameter | Default Value | Description |
+| --- | --- | --- |
+| `gain` | `1.8` $\mathrm{e^{-}/ADU}$ | HFOSC detector gain |
+| `read_noise` | `6.3` $\mathrm{e^{-}}$ | HFOSC read noise |
+| `saturation_level` | `65535` $\mathrm{ADU}$ | Detector full-well saturation |
+| `sigclip` | `4.5` | Laplacian-to-noise rejection threshold |
+| `sigfrac` | `0.3` | Neighboring pixel fraction threshold |
+| `objlim` | `5` | Contrast limit against bright point sources |
+
+The cleaned frame is saved to `<image_stem>cosmic_clean.fits` with the header keyword `NCRPIX` recording the number of detected cosmic-ray pixels, and the updated `CCDData` (with `.mask` populated) is returned.
+
+```python
+from astropy.nddata import CCDData
+import astropy.units as u
+from spectrotools import cosmic
+
+sci_ccd = CCDData.read("yj160025bias_sub.fits", unit=u.adu)
+clean_sci = cosmic.remove_cosmics(sci_ccd, "yj160025bias_sub.fits")
+```
+
+---
+
+## Optional Halogen Flat-Fielding (`flat.py`)
+
+HFOSC halogen flat frames have a strong spectral lamp continuum along the dispersion axis (columns, axis 1) and a gentle illumination gradient along the slit (rows, axis 0). Removing both leaves only the pixel-to-pixel quantum-efficiency variations and red-end CCD fringing.
+
+### Building a Normalized Master Flat
+
+`flat.make_master_flat(...)` builds a dimensionless 2D master flat through these steps:
+
+1. **Saturation / non-linearity masking:** Before bias subtraction or scaling, raw pixels $\ge \text{sat\_fraction} \times \text{saturation}$ (default $0.9 \times 65535 = 58981.5\ \mathrm{ADU}$) are masked as `NaN`, warning if more than $1\%$ of pixels saturate.
+2. **Bias subtraction & slice scaling:** Subtracts `master_bias` (if supplied), scales each flat frame by its median within `spatial_slice` (defaults to the central $80\%$ of rows), and median-combines the stack (warning if $< 3$ frames are given).
+3. **Iterative sigma-clipped dispersion normalization:** Collapses the combined flat along rows within `spatial_slice` to form a 1D halogen profile, rejects columns below `min_profile_frac` ($5\%$) of peak lamp flux, and fits a smooth continuum using either:
+   - `fit_method="poly"` (default `poly_deg=9`), or
+   - `fit_method="spline"` (`LSQUnivariateSpline` with optional `spline_knots`),
+   iterating up to `max_iter=5` with MAD-based `sigma_clip=3.0`.
+4. **Slit-illumination gradient removal (`normalize_illumination=True`):** Divides out the median spatial profile along the slit so the internal halogen lamp's illumination gradient is not imprinted onto science sky-subtraction windows.
+5. **Two-sided clamping & `BADMASK` FITS output:** Pixels outside `[min_flat_val, max_flat_val]` (default `[0.2, 2.0]`), non-finite pixels, or columns below `min_profile_frac` are clamped to `1.0` and flagged `True` in the boolean mask (`BADMASK` uint8 extension if `output_file` is written). Header keywords `FLTMETH`, `FLTILUM`, and `FLTBAD` record the configuration.
+
+### Applying the Master Flat
+
+`flat.apply_flat(image, master_flat=None, output_file=None)`:
+
+- Acts as a **safe no-op** if `master_flat=None` (or if `flat_files=None` / `[]` was passed to `make_master_flat`).
+- Checks header compatibility across `GRISM`, `SLIT`, `CCDSUM`, and `BINNING`, printing a warning if science and flat frames mismatch (useful when HFOSC science headers report `GRISM='ACTIVE'`).
+- Guards against non-positive or non-finite values in the flat, divides `science / master_flat`, records `FLATCOR = True`, and optionally writes `output_file`.
+
+```python
+from spectrotools import flat
+
+master_flat = flat.make_master_flat(
+    flat_files=["yk100082.fits", "yk100083.fits", "yk100084.fits"],
+    master_bias=master_bias,
+    fit_method="poly",
+    poly_deg=9,
+    normalize_illumination=True,
+    output_file="master_flat_gr7.fits",
+    plot=True,
+)
+
+science_flat = flat.apply_flat(
+    clean_sci,
+    master_flat,
+    output_file="yj160025bias_subcosmic_clean_flat_corr.fits",
+)
+```
+
+### Diagnostic Master Flat Figures
+
+When `plot=True`, `make_master_flat` automatically saves `<prefix>_master_flat.png` to `plots/` (default `plot_dir="plots"`). Inspect the three panels:
+
+- **Top panel:** 1D collapsed halogen lamp profile (navy), smooth polynomial/spline continuum fit (orange), and excluded low-signal wings (grey shading).
+- **Middle panel:** Fractional fit residuals $\pm 5\%$ — confirm the continuum fit tracks the lamp SED smoothly without fitting pixel-to-pixel structure or fringing.
+- **Bottom panel:** 2D normalized master flat centered near `1.0` — verify pixel-to-pixel sensitivity and red-end fringing (noticeably stronger in Grism 8) without large-scale continuum gradients.
+
+::: {.panel-tabset}
+### Grism 7 Master Flat
+![Grism 7 master halogen flat diagnostic figure (`gr7_master_flat.png`).](assets/plots/gr7_master_flat.png){#fig-flat-gr7}
+
+### Grism 8 Master Flat
+![Grism 8 master halogen flat diagnostic figure (`gr8_master_flat.png`), showing characteristic red-end fringing.](assets/plots/gr8_master_flat.png){#fig-flat-gr8}
+:::

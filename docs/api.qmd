@@ -1,0 +1,99 @@
+---
+title: "API Reference"
+---
+
+Summary of all public functions across the 8 modules exported in `spectrotools.__all__`:
+
+`['bias', 'cosmic', 'flat', 'spectrum_extractor', 'wavelength_calibrator', 'output_saver', 'flux_calibrator', 'report_logger']`
+
+---
+
+## `spectrotools.bias`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `make_master_bias` | `make_master_bias(files)` | `CCDData` median master bias (also writes `master_biaspython.fits`) |
+| `subtract_bias` | `subtract_bias(image_name, master_bias)` | `CCDData` bias-subtracted frame (also writes `*bias_sub.fits`) |
+
+---
+
+## `spectrotools.cosmic`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `remove_cosmics` | `remove_cosmics(image, image_name)` | `CCDData` with LA-Cosmic cleaned `.data` and boolean `.mask` (`gain=1.8`, `read_noise=6.3`, `satlevel=65535`; writes `*cosmic_clean.fits`) |
+
+---
+
+## `spectrotools.flat`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `make_master_flat` | `make_master_flat(flat_files, master_bias=None, fit_method='poly', poly_deg=9, spline_knots=None, sigma_clip=3.0, max_iter=5, spatial_slice=None, normalize_illumination=True, min_profile_frac=0.05, min_flat_val=0.2, max_flat_val=2.0, saturation=65535.0, sat_fraction=0.9, output_file=None, plot=False, grism=None, plot_dir='plots', plot_prefix=None)` | `CCDData` normalized dimensionless 2D master flat with `BADMASK`, or `None` if `flat_files` is empty/`None` |
+| `apply_flat` | `apply_flat(image, master_flat=None, output_file=None)` | Flat-corrected `CCDData` or `ndarray` (no-op if `master_flat=None`; optional FITS output) |
+
+---
+
+## `spectrotools.spectrum_extractor`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `find_trace` | `find_trace(image, order=3, plot=True, plot_dir='plots', plot_prefix=None, grism=None)` | `numpy.poly1d` trace function `row = trace(col)` |
+| `estimate_variance` | `estimate_variance(data_sub, sky_level, gain, read_noise, dark_current=0.0, exptime=1.0)` | 1D/2D physical variance array ($\mathrm{ADU}^2$) |
+| `build_spatial_profile` | `build_spatial_profile(image_sub, trace, sky_per_pixel, aperture=8, gain=1.8, read_noise=6.3, dark_current=0.0, exptime=1.0, sample_step=30)` | `(mean_profile, relative_grid)` empirical spatial profile template |
+| `extract_sky_background` | `extract_sky_background(image, trace, aperture=8, sky_gap=15, sky_width=8)` | 1D array `sky_per_pixel` along dispersion |
+| `plot_spatial_profile` | `plot_spatial_profile(image, trace, width=40, aperture=8, sky_gap=20, sky_width=8, plot_dir='plots', plot_prefix=None, grism=None)` | Displays and saves `<prefix>_spatial_profile.png` |
+| `optimal_extract` | `optimal_extract(image, trace, aperture=8, gain=1.8, read_noise=6.3, dark_current=0.0, exptime=1.0, sky_per_pixel=None, precomputed_profile=None)` | `dict`: `{"flux", "error", "profile", "relative_grid"}` |
+| `extract_spectrum` | `extract_spectrum(image, arc_image, aperture=8, gain=1.8, read_noise=6.3, plot=True, plot_dir='plots', plot_prefix=None, grism=None)` | `dict`: `{"flux", "error", "sky", "arc", "trace", "grism", "header", "plot_prefix"}` |
+| `plot_extracted_arrays` | `plot_extracted_arrays(extract_dict, plot_dir='plots', plot_prefix=None, grism=None)` | Displays and saves `<prefix>_extracted_spectrum.png` |
+
+---
+
+## `spectrotools.wavelength_calibrator`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `get_arc_calibration_files` | `get_arc_calibration_files(grism=8, json_ref_path=None, ref_arc_flux_path=None)` | `(Path(json_file), Path(arc_file))` from `calibration/` or overrides |
+| `calculate_nightly_shift` | `calculate_nightly_shift(ref_arc_flux, night_arc_flux, plot=False, grism=None, plot_dir='plots', plot_prefix=None)` | Integer/float pixel flexure shift from arc cross-correlation |
+| `load_wavelength_reference` | `load_wavelength_reference(file_path, order=3)` | Polynomial coefficients array fitted to pixel-wavelength pairs |
+| `calibrate_wavelengths` | `calibrate_wavelengths(pixel_array, ref_trace_poly, pixel_shift)` | 1D calibrated wavelength array ($\text{\AA}$) |
+| `run_wavelength_calibration` | `run_wavelength_calibration(night_flux_dict, grism=8, json_ref_path=None, ref_arc_flux_path=None, plot=True, plot_dir='plots', plot_prefix=None)` | `dict`: `{"wavelength", "flux", "error", "sky"}` |
+
+---
+
+## `spectrotools.flux_calibrator`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `mag2flux` | `mag2flux(mag, mag_err, band)` | `(flux, flux_err, wavelength_A)` in $10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$ |
+| `load_extinction_file` | `load_extinction_file(filepath)` | `(wave_ext, mag_ext)` sorted extinction arrays |
+| `estimate_airmass` | `estimate_airmass(ra_deg, dec_deg, t_start, exptime=0.0, site=None)` | `dict`: `{"airmass", "x_start", "x_mid", "x_end", "alt_mid"}` (Pickering 2002 + Stetson) |
+| `resolve_airmass` | `resolve_airmass(header, interactive=False, site=None, label='spectrum')` | `(airmass_or_None, source)` (`HEADER` / `ESTIMATED` / `USER` / `UNAVAILABLE`) |
+| `apply_atmospheric_extinction` | `apply_atmospheric_extinction(wavelength, flux, error, sky, header, ext_file, airmass=None, interactive=False, site=None)` | `(flux, error, sky)` corrected to airmass $X = 0$ |
+| `build_instrument_response` | `build_instrument_response(std_input, calspec_fits_path=DEFAULT_CALSPEC_FITS, ext_file=DEFAULT_EXT_FILE, grism=None, mask_ranges=None, poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION, normalize_response=True, plot=True, airmass=None, exptime=None, interactive=False, site=None, plot_dir='plots', plot_prefix=None)` | `dict` containing `"response_poly"`, `"response_curve"`, `"fit_range"`, `"grism"`, `"mask_ranges"`, `"std_airmass"`, etc. |
+| `apply_response_correction` | `apply_response_correction(sci_input, resp_dict, raw_sci_file=None, plot=True, airmass=None, exptime=None, interactive=None, site=None, plot_dir='plots', plot_prefix=None)` | `dict` containing corrected `"wavelength"`, `"flux"`, `"error"`, `"sky"`, `"quality"`, `"header"`, `"response_curve"` |
+| `calibrate_flux_with_photometry` | `calibrate_flux_with_photometry(respc_dict, bands, mags, mag_errs=None, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)` | `dict` scaled to $10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$ (`"scale_array"`, `"bands_used"`, `"scale_mode"`, `"phot_rel_err"`) |
+| `get_photometry` | `get_photometry(photometry=None, interactive=False)` | `(bands, mags, mag_errs)` or `None` |
+| `finalize_flux_calibration` | `finalize_flux_calibration(respc_result, photometry=None, interactive=False, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)` | Final `dict` (`absolute_calibration=True/False`, updated `header` copy with `CALMODE`) |
+| `save_flux_calibrated_spectrum` | `save_flux_calibrated_spectrum(result, output_file, reduced_by='spectrotools')` | Output FITS path written with 6-column `SPECTRUM` table |
+
+---
+
+## `spectrotools.output_saver`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `save_calibrated_spectrum` | `save_calibrated_spectrum(calibrated_dict, raw_science_file, output_file=None)` | Output FITS path written (`*_wavecalibrated.fits`, 4-column `SPECTRUM` table) |
+
+---
+
+## `spectrotools.report_logger`
+
+| Function | Signature & Key Defaults | Returns |
+| --- | --- | --- |
+| `log_report` | `log_report(report_path='report.txt', mode='a', title=None)` | Context manager teeing `sys.stdout` to `report_path` |
+| `start_report` | `start_report(report_path='report.txt', overwrite=True, title='HFOSC Reduction Report')` | Starts persistent `stdout` mirroring for multi-cell notebooks |
+| `stop_report` | `stop_report()` | Restores `sys.stdout` and closes active report file |
+| `extract_grism_number` | `extract_grism_number(header)` | Integer grism ID parsed from `GRISM` keyword, or `None` |
+| `resolve_plot_prefix` | `resolve_plot_prefix(grism=None, header=None, plot_prefix=None, extra_headers=None)` | Sanitized plot tag (e.g. `'gr7'`, `'gr8'`) or `None` |
+| `save_diagnostic_plot` | `save_diagnostic_plot(fig, plot_name, plot_dir='plots', prefix=None, dpi=150)` | Saved `Path` (`<plot_dir>/<prefix>_<plot_name>.png`), or `None` if `plot_dir=None` |

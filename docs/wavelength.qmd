@@ -1,0 +1,73 @@
+---
+title: "3. Wavelength Calibration"
+---
+
+The `spectrotools.wavelength_calibrator` module converts pixel coordinates along the dispersion axis to physical wavelengths (Å) and corrects nightly instrumental flexure shifts by cross-correlating the extracted arc lamp spectrum against a reference arc template.
+
+## Built-In HFOSC Grism References
+
+Reference line lists and master arc profiles live in `calibration/` at the repository root and are resolved portably via `Path(__file__).resolve().parent.parent / "calibration"`:
+
+| Grism | Lamp | JSON Line Map | Master Reference Profile |
+| --- | --- | --- | --- |
+| **Grism 7** | FeAr | `calibration/fearlamp_reference.json` | `calibration/master_FeAr_reference_arc_profile.npy` |
+| **Grism 8** | FeNe | `calibration/fenelamp_reference.json` | `calibration/master_FeNe_reference_arc_profile.npy` |
+
+Use `get_arc_calibration_files(grism=8, json_ref_path=None, ref_arc_flux_path=None)` to inspect or override either path for custom setups or other grisms.
+
+---
+
+## Calibration Workflow
+
+### 1. Reference Dispersion Fit (`load_wavelength_reference`)
+Reads `pixels` and `wavelength` arrays from the JSON line map, fits a polynomial solution (default `order=3`, cubic), and prints the number of lines loaded and the polynomial RMS residual in Ångströms (e.g., `0.0038 Å` for the 18-line Grism 7 FeAr map and `0.0027 Å` for the 20-line Grism 8 FeNe map).
+
+### 2. Cross-Correlation Flexure Shift (`calculate_nightly_shift`)
+Z-score normalizes both the reference arc profile and tonight's extracted arc profile, computes full cross-correlation (`scipy.signal.correlate(..., mode="same")`) across pixel lags (`correlation_lags`), and selects the peak lag `pixel_shift`:
+
+- A positive `pixel_shift` indicates tonight's arc is shifted toward larger pixel indices relative to the reference template.
+
+### 3. Flexure-Corrected Wavelength Mapping (`calibrate_wavelengths`)
+Evaluates the reference polynomial at shifted pixel coordinates:
+
+$$\lambda(x) = P_{\text{ref}}(x - \text{pixel\_shift})$$
+
+and prints a dispersion summary table including pixel range, wavelength coverage, mean dispersion, and min/max dispersion ($\text{\AA/pixel}$).
+
+```python
+from spectrotools import wavelength_calibrator as calibrator
+
+calibrated = calibrator.run_wavelength_calibration(
+    night_flux_dict=result,
+    grism=7,   # or grism=8
+    plot=True,
+)
+```
+
+`run_wavelength_calibration` returns `{"wavelength", "flux", "error", "sky"}` ready for `output_saver.save_calibrated_spectrum` or direct pass-through to `flux_calibrator`.
+
+---
+
+## Diagnostic Wavelength Calibration Plots
+
+### Arc Cross-Correlation (`*_arc_xcorr.png`)
+Shows the normalized cross-correlation curve versus pixel lag and marks the detected peak flexure shift (`0 px` for the example Gr7 run; `-3 px` for Gr8).
+
+::: {.panel-tabset}
+### Grism 7 (FeAr) Cross-Correlation
+![Grism 7 FeAr arc lamp cross-correlation (`gr7_arc_xcorr.png`).](assets/plots/gr7_arc_xcorr.png){#fig-xcorr-gr7}
+
+### Grism 8 (FeNe) Cross-Correlation
+![Grism 8 FeNe arc lamp cross-correlation (`gr8_arc_xcorr.png`).](assets/plots/gr8_arc_xcorr.png){#fig-xcorr-gr8}
+:::
+
+### Wavelength-Calibrated 1D Spectrum (`*_wavecal_spectrum.png`)
+Displays the extracted science flux (navy) and $\pm 1\sigma$ uncertainty band (grey) mapped onto physical wavelength (Å).
+
+::: {.panel-tabset}
+### Grism 7 Wavecal Spectrum
+![Wavelength-calibrated Grism 7 spectrum (`gr7_wavecal_spectrum.png`).](assets/plots/gr7_wavecal_spectrum.png){#fig-wavecal-gr7}
+
+### Grism 8 Wavecal Spectrum
+![Wavelength-calibrated Grism 8 spectrum (`gr8_wavecal_spectrum.png`).](assets/plots/gr8_wavecal_spectrum.png){#fig-wavecal-gr8}
+:::
