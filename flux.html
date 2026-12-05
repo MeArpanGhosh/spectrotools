@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>4. Extinction, Instrument Response &amp; Flux Calibration – SpectroTools</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./outputs.html" rel="next">
+<link href="./wavelength.html" rel="prev">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-447e42e69aaa9833c0ba1b986f430b20.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-08321766520ca4e8cde501757bbf4c28.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-4f50201bbf80be6b23bfe15838b882cb.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-08321766520ca4e8cde501757bbf4c28.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="styles.css">
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="./index.html">
+    <span class="navbar-title">SpectroTools</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/MeArpanGhosh/spectrotools"> <i class="bi bi-github" role="img" aria-label="GitHub repository">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./preprocessing.html">Reduction Pipeline</a></li><li class="breadcrumb-item"><a href="./flux.html">4. Extinction &amp; Flux Calibration</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Overview &amp; Quickstart</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Reduction Pipeline</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./preprocessing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">1. Bias, Cosmics &amp; Flats</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./extraction.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">2. Trace &amp; Optimal Extraction</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./wavelength.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">3. Wavelength Calibration</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./flux.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">4. Extinction &amp; Flux Calibration</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Outputs &amp; Reference</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./outputs.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FITS Products, Logging &amp; Plots</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./walkthrough.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">End-to-End Walkthrough</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./api.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">API Reference</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#atmospheric-extinction-airmass-resolution" id="toc-atmospheric-extinction-airmass-resolution" class="nav-link active" data-scroll-target="#atmospheric-extinction-airmass-resolution">1. Atmospheric Extinction &amp; Airmass Resolution</a>
+  <ul class="collapse">
+  <li><a href="#extinction-curve" id="toc-extinction-curve" class="nav-link" data-scroll-target="#extinction-curve">Extinction Curve</a></li>
+  <li><a href="#two-way-airmass-resolution-resolve_airmass" id="toc-two-way-airmass-resolution-resolve_airmass" class="nav-link" data-scroll-target="#two-way-airmass-resolution-resolve_airmass">Two-Way Airmass Resolution (<code>resolve_airmass</code>)</a></li>
+  </ul></li>
+  <li><a href="#instrument-response-modeling-build_instrument_response" id="toc-instrument-response-modeling-build_instrument_response" class="nav-link" data-scroll-target="#instrument-response-modeling-build_instrument_response">2. Instrument Response Modeling (<code>build_instrument_response</code>)</a>
+  <ul class="collapse">
+  <li><a href="#calspec-standards-resolution-degradation" id="toc-calspec-standards-resolution-degradation" class="nav-link" data-scroll-target="#calspec-standards-resolution-degradation">CALSPEC Standards &amp; Resolution Degradation</a></li>
+  <li><a href="#telluric-masking-continuum-fitting" id="toc-telluric-masking-continuum-fitting" class="nav-link" data-scroll-target="#telluric-masking-continuum-fitting">Telluric Masking &amp; Continuum Fitting</a></li>
+  <li><a href="#applying-response-correction-apply_response_correction" id="toc-applying-response-correction-apply_response_correction" class="nav-link" data-scroll-target="#applying-response-correction-apply_response_correction">Applying Response Correction (<code>apply_response_correction</code>)</a></li>
+  </ul></li>
+  <li><a href="#photometric-flux-calibration-finalize_flux_calibration" id="toc-photometric-flux-calibration-finalize_flux_calibration" class="nav-link" data-scroll-target="#photometric-flux-calibration-finalize_flux_calibration">3. Photometric Flux Calibration (<code>finalize_flux_calibration</code>)</a>
+  <ul class="collapse">
+  <li><a href="#supported-photometric-systems-zero-points" id="toc-supported-photometric-systems-zero-points" class="nav-link" data-scroll-target="#supported-photometric-systems-zero-points">Supported Photometric Systems &amp; Zero-Points</a></li>
+  <li><a href="#scaling-modes-relative-fallback" id="toc-scaling-modes-relative-fallback" class="nav-link" data-scroll-target="#scaling-modes-relative-fallback">Scaling Modes &amp; Relative Fallback</a></li>
+  </ul></li>
+  <li><a href="#diagnostic-flux-calibration-figures" id="toc-diagnostic-flux-calibration-figures" class="nav-link" data-scroll-target="#diagnostic-flux-calibration-figures">Diagnostic Flux Calibration Figures</a>
+  <ul class="collapse">
+  <li><a href="#instrument-response-_instrument_response.png" id="toc-instrument-response-_instrument_response.png" class="nav-link" data-scroll-target="#instrument-response-_instrument_response.png">Instrument Response (<code>*_instrument_response.png</code>)</a></li>
+  <li><a href="#response-corrected-target-_response_corrected.png" id="toc-response-corrected-target-_response_corrected.png" class="nav-link" data-scroll-target="#response-corrected-target-_response_corrected.png">Response-Corrected Target (<code>*_response_corrected.png</code>)</a></li>
+  <li><a href="#final-flux-calibrated-spectrum-_flux_calibrated.png" id="toc-final-flux-calibrated-spectrum-_flux_calibrated.png" class="nav-link" data-scroll-target="#final-flux-calibrated-spectrum-_flux_calibrated.png">Final Flux-Calibrated Spectrum (<code>*_flux_calibrated.png</code>)</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/MeArpanGhosh/spectrotools/blob/main/flux.qmd" class="toc-action"><i class="bi bi-github"></i>View source</a></li><li><a href="https://github.com/MeArpanGhosh/spectrotools/issues/new" class="toc-action"><i class="bi empty"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./preprocessing.html">Reduction Pipeline</a></li><li class="breadcrumb-item"><a href="./flux.html">4. Extinction &amp; Flux Calibration</a></li></ol></nav>
+<div class="quarto-title">
+<h1 class="title">4. Extinction, Instrument Response &amp; Flux Calibration</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>The <code>spectrotools.flux_calibrator</code> module corrects wavelength-calibrated 1D spectra for atmospheric extinction at <strong>IAO Hanle (HCT)</strong>, removes the instrumental throughput signature using a bundled <strong>CALSPEC</strong> spectrophotometric standard, and optionally scales the spectrum onto physical flux density units (<span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span>) using broadband photometry.</p>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Explicit Quality Flagging (No Silent Zeros)
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Pixels outside the fitted instrument-response wavelength range, or where the response is non-positive / non-finite, are returned as <strong><code>NaN</code></strong> and flagged with <code>QUALITY = 1</code> (<code>0 = good</code>, <code>1 = bad</code>). They are never silently replaced with <code>0.0</code>.</p>
+</div>
+</div>
+<hr>
+<section id="atmospheric-extinction-airmass-resolution" class="level2">
+<h2 class="anchored" data-anchor-id="atmospheric-extinction-airmass-resolution">1. Atmospheric Extinction &amp; Airmass Resolution</h2>
+<section id="extinction-curve" class="level3">
+<h3 class="anchored" data-anchor-id="extinction-curve">Extinction Curve</h3>
+<p>Bundled at <code>calspec/iao_extinction.dat</code> (<code>DEFAULT_EXT_FILE</code>, resolved portably via <code>Path(__file__).resolve().parent.parent / "calspec"</code>), the IAO Hanle atmospheric extinction curve <span class="math inline">\(k_\lambda\)</span> (<span class="math inline">\(\mathrm{mag\ airmass^{-1}}\)</span>) is linearly interpolated onto the spectrum’s wavelength grid and applied to flux, error, and sky arrays:</p>
+<p><span class="math display">\[F_{\text{corr}}(\lambda) = F(\lambda) \times 10^{0.4\, k_\lambda\, X}\]</span></p>
+</section>
+<section id="two-way-airmass-resolution-resolve_airmass" class="level3">
+<h3 class="anchored" data-anchor-id="two-way-airmass-resolution-resolve_airmass">Two-Way Airmass Resolution (<code>resolve_airmass</code>)</h3>
+<p><code>_extinction_correct</code> resolves airmass <span class="math inline">\(X\)</span> in priority order:</p>
+<ol type="1">
+<li><strong>Explicit <code>airmass</code> argument</strong> (<code>AMSOURCE = "USER"</code>, validated <span class="math inline">\(1 \le X \le 10\)</span>).</li>
+<li><strong>FITS Header lookup</strong> (<code>AMSOURCE = "HEADER"</code>): checks <code>AIRMASS</code>, <code>AIRMASS0</code>, <code>SECZ</code>, and <code>AMASS</code>.</li>
+<li><strong>RA/Dec + UT exposure-averaged estimation</strong> (<code>AMSOURCE = "ESTIMATED"</code>): if header airmass is absent (as in standard HFOSC headers), <code>estimate_airmass</code> reads <code>RA</code>, <code>DEC</code>, <code>DATE-OBS</code> + <code>TM_START</code>/<code>UT</code>/<code>UTSTART</code>/<code>TIME-OBS</code>, and <code>EXPTIME</code> for <code>HCT_SITE</code> (<code>lat = 32.7794°</code>, <code>lon = 78.9642°</code>, <code>height = 4500.0 m</code>). It computes geometric altitude at exposure start, midpoint, and end, converts via <strong>Pickering (2002)</strong>: <span class="math display">\[X(h) = \frac{1}{\sin\!\left(h + \frac{244}{165 + 47\, h^{1.1}}\right)}\]</span> and integrates via Stetson’s midpoint rule <span class="math inline">\(X = (X_0 + 4 X_m + X_1) / 6\)</span>.</li>
+<li><strong>Interactive prompt fallback</strong> (only when <code>interactive=True</code>).</li>
+</ol>
+<p>The resolved airmass and its provenance are stored in <code>AIRMUSED</code> and <code>AMSOURCE</code>.</p>
+<hr>
+</section>
+</section>
+<section id="instrument-response-modeling-build_instrument_response" class="level2">
+<h2 class="anchored" data-anchor-id="instrument-response-modeling-build_instrument_response">2. Instrument Response Modeling (<code>build_instrument_response</code>)</h2>
+<section id="calspec-standards-resolution-degradation" class="level3">
+<h3 class="anchored" data-anchor-id="calspec-standards-resolution-degradation">CALSPEC Standards &amp; Resolution Degradation</h3>
+<p>Two STIS/NICMOS CALSPEC standards are bundled in <code>calspec/</code>:</p>
+<ul>
+<li><code>calspec/feige34_stis_006.fits</code> (<code>DEFAULT_CALSPEC_FITS</code>)</li>
+<li><code>calspec/feige110_stisnic_008.fits</code></li>
+</ul>
+<p>To match HFOSC’s spectral resolving power (<span class="math inline">\(R = \lambda / \mathrm{FWHM} = 1200\)</span>, <code>HFOSC_RESOLUTION</code>), <code>_degrade_to_resolution</code> resamples the overlapping CALSPEC flux onto a uniform <span class="math inline">\(\ln \lambda\)</span> grid and applies a Gaussian convolution with <span class="math inline">\(\sigma_{\ln \lambda} = (R \cdot 2.35482)^{-1}\)</span>.</p>
+</section>
+<section id="telluric-masking-continuum-fitting" class="level3">
+<h3 class="anchored" data-anchor-id="telluric-masking-continuum-fitting">Telluric Masking &amp; Continuum Fitting</h3>
+<ol type="1">
+<li>The extinction-corrected standard-star count rate (<span class="math inline">\(\text{flux} / \text{EXPTIME}\)</span>) is divided by the degraded CALSPEC spectrum and optionally median-normalized (<code>normalize_response=True</code>).</li>
+<li>Edge regions and major telluric absorption bands are masked per grism (<code>DEFAULT_GRISM_MASKS</code>):</li>
+</ol>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Grism</th>
+<th>Usable Fit Range (Å)</th>
+<th>Masked Telluric / Edge Intervals (Å)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Grism 7</strong></td>
+<td><code>4000 – 7590</code></td>
+<td><code>(0, 4000)</code>, <code>(6830, 6950)</code>, <code>(7160, 7340)</code>, <code>(7590, 99999)</code></td>
+</tr>
+<tr class="even">
+<td><strong>Grism 8</strong></td>
+<td><code>5240 – 9180</code></td>
+<td><code>(0, 5240)</code>, <code>(6830, 6950)</code>, <code>(7160, 7340)</code>, <code>(7560, 7730)</code>, <code>(8050, 8310)</code>, <code>(9180, 99999)</code></td>
+</tr>
+</tbody>
+</table>
+<ol start="3" type="1">
+<li>To prevent deep telluric troughs from pulling down the running filter near mask boundaries, masked pixels are linearly bridged before applying a running median filter (<code>scipy.ndimage.percentile_filter(..., percentile=50, size=filter_size)</code> with <code>filter_size=350</code>), and a smooth polynomial (<code>poly_deg=10</code>) is fitted over the unmasked pixels inside <code>fit_range</code>.</li>
+</ol>
+</section>
+<section id="applying-response-correction-apply_response_correction" class="level3">
+<h3 class="anchored" data-anchor-id="applying-response-correction-apply_response_correction">Applying Response Correction (<code>apply_response_correction</code>)</h3>
+<p>Corrects the science target for atmospheric extinction, converts to count rate (<span class="math inline">\(\text{EXPTIME}\)</span>), and divides by <code>response_poly(wave)</code> within <code>fit_range</code> (clamping <code>response &lt;= 1e-12</code> or out-of-range pixels to <code>NaN</code> with <code>QUALITY = 1</code>).</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> spectrotools <span class="im">import</span> flux_calibrator <span class="im">as</span> fc</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>resp <span class="op">=</span> fc.build_instrument_response(</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    std_input<span class="op">=</span><span class="st">"yk100078_wavecalibrated.fits"</span>,</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    grism<span class="op">=</span><span class="va">None</span>,          <span class="co"># Auto-detects Grism 7 or 8 from FITS header</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>respc <span class="op">=</span> fc.apply_response_correction(</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    sci_input<span class="op">=</span><span class="st">"yj160025_wavecalibrated.fits"</span>,</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    resp_dict<span class="op">=</span>resp,</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<hr>
+</section>
+</section>
+<section id="photometric-flux-calibration-finalize_flux_calibration" class="level2">
+<h2 class="anchored" data-anchor-id="photometric-flux-calibration-finalize_flux_calibration">3. Photometric Flux Calibration (<code>finalize_flux_calibration</code>)</h2>
+<p>Slit losses and non-photometric sky conditions mean a long-slit standard star establishes the <strong>relative spectral shape</strong>, while contemporaneous broadband photometry sets the <strong>absolute flux scale</strong>.</p>
+<section id="supported-photometric-systems-zero-points" class="level3">
+<h3 class="anchored" data-anchor-id="supported-photometric-systems-zero-points">Supported Photometric Systems &amp; Zero-Points</h3>
+<p><code>ZP_FLUX_DICT</code> stores zero-magnitude flux densities <span class="math inline">\(f_{\lambda,0}\)</span> in units of <span class="math inline">\(10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>System</th>
+<th>Band</th>
+<th>Effective / Pivot <span class="math inline">\(\lambda\)</span> (Å)</th>
+<th><span class="math inline">\(f_{\lambda,0}\)</span> (<span class="math inline">\(10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span>)</th>
+<th>Aliases</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Vega (Bessell 1998)</strong></td>
+<td><code>U</code></td>
+<td><code>3660.0</code></td>
+<td><code>417.5</code></td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td><strong>Vega (Bessell 1998)</strong></td>
+<td><code>B</code></td>
+<td><code>4380.0</code></td>
+<td><code>632.0</code></td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td><strong>Vega (Bessell 1998)</strong></td>
+<td><code>V</code></td>
+<td><code>5450.0</code></td>
+<td><code>363.1</code></td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td><strong>Vega (Bessell 1998)</strong></td>
+<td><code>R</code></td>
+<td><code>6410.0</code></td>
+<td><code>217.7</code></td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td><strong>Vega (Bessell 1998)</strong></td>
+<td><code>I</code></td>
+<td><code>7980.0</code></td>
+<td><code>112.6</code></td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td><strong>Vega (Gaia)</strong></td>
+<td><code>GAIA-BP</code></td>
+<td><code>5035.75</code></td>
+<td><code>407.852</code></td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td><strong>Vega (Gaia)</strong></td>
+<td><code>GAIA-G</code></td>
+<td><code>5822.39</code></td>
+<td><code>250.386</code></td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td><strong>Vega (Gaia)</strong></td>
+<td><code>GAIA-RP</code></td>
+<td><code>7619.96</code></td>
+<td><code>126.902</code></td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td><strong>AB (ZTF)</strong></td>
+<td><code>ZTF-g</code></td>
+<td>Pivot <span class="math inline">\(\lambda_{\text{piv}}\)</span></td>
+<td><code>475.724</code></td>
+<td><code>zg</code>, <code>ztfg</code></td>
+</tr>
+<tr class="even">
+<td><strong>AB (ZTF)</strong></td>
+<td><code>ZTF-r</code></td>
+<td>Pivot <span class="math inline">\(\lambda_{\text{piv}}\)</span></td>
+<td><code>264.344</code></td>
+<td><code>zr</code>, <code>ztfr</code></td>
+</tr>
+<tr class="odd">
+<td><strong>AB (ZTF)</strong></td>
+<td><code>ZTF-i</code></td>
+<td>Pivot <span class="math inline">\(\lambda_{\text{piv}}\)</span></td>
+<td><code>175.867</code></td>
+<td><code>zi</code>, <code>ztfi</code></td>
+</tr>
+</tbody>
+</table>
+<p>For ZTF AB bands, <code>ZP_WAVE_DICT</code> computes the exact pivot wavelength <span class="math inline">\(\lambda_{\text{piv}} = \sqrt{f_{\nu,\text{AB}}\, c / f_{\lambda,0}}\)</span> where <span class="math inline">\(f_{\nu,\text{AB}} = 3.631 \times 10^{-20}\ \mathrm{erg\ s^{-1}\ cm^{-2}\ Hz^{-1}}\)</span>.</p>
+</section>
+<section id="scaling-modes-relative-fallback" class="level3">
+<h3 class="anchored" data-anchor-id="scaling-modes-relative-fallback">Scaling Modes &amp; Relative Fallback</h3>
+<p>For each usable band inside the grism’s wavelength range, <code>calibrate_flux_with_photometry</code> measures the spectrum’s median-filtered continuum (<code>continuum_window=350</code>) at the filter wavelength and computes the scale ratio <span class="math inline">\(S_i = f_{\text{spec,cont}}(\lambda_i) / f_{\text{phot},i}\)</span>:</p>
+<ul>
+<li><strong><code>mode="constant"</code> (default):</strong> Recommended for single-band scaling (<code>V</code> or <code>ZTF-r</code>) or multi-band consistency. Computes the inverse-variance weighted mean in log space: <span class="math display">\[\ln S_{\text{master}} = \frac{\sum w_i \ln S_i}{\sum w_i}, \qquad w_i = \left(\frac{\sigma_{f,i}}{f_{\text{phot},i}}\right)^{-2}\]</span> recording <code>PHOTERR</code> and printing <span class="math inline">\(S_{\text{blue}} / S_{\text{red}}\)</span> as a color consistency check.</li>
+<li><strong><code>mode="linear"</code>:</strong> Fits a straight-line tilt <span class="math inline">\(S(\lambda) = a \lambda + b\)</span> across <span class="math inline">\(\ge 2\)</span> bands (automatically falling back to <code>"constant"</code> if fewer than 2 usable bands remain, and holding flat outside the anchor span unless <code>linear_extrapolate=True</code>).</li>
+<li><strong>Relative fallback (<code>photometry=None</code>):</strong> If no usable photometry is provided (or interactive prompt is skipped), <code>finalize_flux_calibration</code> returns <code>absolute_calibration=False</code> and keeps the spectrum in response-corrected relative <code>counts/s</code> (<code>CALMODE = "RELATIVE"</code>).</li>
+</ul>
+<p>Absolute outputs are scaled by <span class="math inline">\(10^{4}\)</span> to standard <span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> units (<code>CALMODE = "ABSOLUTE"</code>).</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>final <span class="op">=</span> fc.finalize_flux_calibration(</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    respc_result<span class="op">=</span>respc,</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    photometry<span class="op">=</span>{<span class="st">"V"</span>: (<span class="fl">13.70</span>, <span class="fl">0.02</span>), <span class="st">"R"</span>: (<span class="fl">12.15</span>, <span class="fl">0.02</span>)},</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    mode<span class="op">=</span><span class="st">"constant"</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>suffix <span class="op">=</span> <span class="st">"_fluxcal"</span> <span class="cf">if</span> final[<span class="st">"absolute_calibration"</span>] <span class="cf">else</span> <span class="st">"_respc"</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>fc.save_flux_calibrated_spectrum(final, <span class="ss">f"yj160025_wavecalibrated</span><span class="sc">{</span>suffix<span class="sc">}</span><span class="ss">.fits"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<hr>
+</section>
+</section>
+<section id="diagnostic-flux-calibration-figures" class="level2">
+<h2 class="anchored" data-anchor-id="diagnostic-flux-calibration-figures">Diagnostic Flux Calibration Figures</h2>
+<section id="instrument-response-_instrument_response.png" class="level3">
+<h3 class="anchored" data-anchor-id="instrument-response-_instrument_response.png">Instrument Response (<code>*_instrument_response.png</code>)</h3>
+<p>Top panel: extinction-corrected standard star counts; bottom panel: raw response ratio (teal), excluded telluric/edge masks (grey bands), and fitted continuum polynomial (orange).</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Grism 7 Response</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Grism 8 Response</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div id="fig-resp-gr7" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-resp-gr7-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="assets/plots/gr7_instrument_response.png" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-resp-gr7-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Grism 7 instrument response curve from Feige 34 (<code>gr7_instrument_response.png</code>).
+</figcaption>
+</figure>
+</div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div id="fig-resp-gr8" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-resp-gr8-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="assets/plots/gr8_instrument_response.png" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-resp-gr8-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Grism 8 instrument response curve from Feige 34 (<code>gr8_instrument_response.png</code>).
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section id="response-corrected-target-_response_corrected.png" class="level3">
+<h3 class="anchored" data-anchor-id="response-corrected-target-_response_corrected.png">Response-Corrected Target (<code>*_response_corrected.png</code>)</h3>
+<p>Shape-corrected science spectrum on the relative <code>counts s^-1</code> scale prior to photometric anchoring, with uncalibrated ends masked to <code>NaN</code>.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">Grism 7 Response-Corrected</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">Grism 8 Response-Corrected</a></li></ul>
+<div class="tab-content">
+<div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
+<div id="fig-respc-gr7" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-respc-gr7-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="assets/plots/gr7_response_corrected.png" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-respc-gr7-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: Response-corrected Grism 7 target spectrum (<code>gr7_response_corrected.png</code>).
+</figcaption>
+</figure>
+</div>
+</div>
+<div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
+<div id="fig-respc-gr8" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-respc-gr8-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="assets/plots/gr8_response_corrected.png" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-respc-gr8-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;4: Response-corrected Grism 8 target spectrum (<code>gr8_response_corrected.png</code>).
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section id="final-flux-calibrated-spectrum-_flux_calibrated.png" class="level3">
+<h3 class="anchored" data-anchor-id="final-flux-calibrated-spectrum-_flux_calibrated.png">Final Flux-Calibrated Spectrum (<code>*_flux_calibrated.png</code>)</h3>
+<p>Final spectrum in <span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> with <span class="math inline">\(\pm 1\sigma\)</span> uncertainty shading and crimson photometric anchor markers.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-3-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-1" role="tab" aria-controls="tabset-3-1" aria-selected="true" href="">Grism 7 Flux-Calibrated</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-3-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-2" role="tab" aria-controls="tabset-3-2" aria-selected="false" href="">Grism 8 Flux-Calibrated</a></li></ul>
+<div class="tab-content">
+<div id="tabset-3-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-3-1-tab">
+<div id="fig-flux-gr7" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-flux-gr7-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="assets/plots/gr7_flux_calibrated.png" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-flux-gr7-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;5: Flux-calibrated Grism 7 target spectrum (<code>gr7_flux_calibrated.png</code>).
+</figcaption>
+</figure>
+</div>
+</div>
+<div id="tabset-3-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-3-2-tab">
+<div id="fig-flux-gr8" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-flux-gr8-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="assets/plots/gr8_flux_calibrated.png" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-flux-gr8-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;6: Flux-calibrated Grism 8 target spectrum (<code>gr8_flux_calibrated.png</code>).
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/mearpanghosh\.github\.io\/spectrotools");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="./wavelength.html" class="pagination-link" aria-label="3. Wavelength Calibration">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">3. Wavelength Calibration</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="./outputs.html" class="pagination-link" aria-label="FITS Products, Logging &amp; Plots">
+        <span class="nav-page-text">FITS Products, Logging &amp; Plots</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>SpectroTools v2.0.0 — HFOSC / 2.0 m HCT Spectroscopic Reduction Handbook</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/MeArpanGhosh/spectrotools/blob/main/flux.qmd" class="toc-action"><i class="bi bi-github"></i>View source</a></li><li><a href="https://github.com/MeArpanGhosh/spectrotools/issues/new" class="toc-action"><i class="bi empty"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+<p>MIT License © 2026 Arpan Ghosh</p>
+</div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

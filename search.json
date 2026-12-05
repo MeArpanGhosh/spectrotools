@@ -1,0 +1,469 @@
+[
+  {
+    "objectID": "flux.html",
+    "href": "flux.html",
+    "title": "4. Extinction, Instrument Response & Flux Calibration",
+    "section": "",
+    "text": "The spectrotools.flux_calibrator module corrects wavelength-calibrated 1D spectra for atmospheric extinction at IAO Hanle (HCT), removes the instrumental throughput signature using a bundled CALSPEC spectrophotometric standard, and optionally scales the spectrum onto physical flux density units (\\(10^{-15}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\)) using broadband photometry.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "4. Extinction & Flux Calibration"
+    ]
+  },
+  {
+    "objectID": "flux.html#atmospheric-extinction-airmass-resolution",
+    "href": "flux.html#atmospheric-extinction-airmass-resolution",
+    "title": "4. Extinction, Instrument Response & Flux Calibration",
+    "section": "1. Atmospheric Extinction & Airmass Resolution",
+    "text": "1. Atmospheric Extinction & Airmass Resolution\n\nExtinction Curve\nBundled at calspec/iao_extinction.dat (DEFAULT_EXT_FILE, resolved portably via Path(__file__).resolve().parent.parent / \"calspec\"), the IAO Hanle atmospheric extinction curve \\(k_\\lambda\\) (\\(\\mathrm{mag\\ airmass^{-1}}\\)) is linearly interpolated onto the spectrum’s wavelength grid and applied to flux, error, and sky arrays:\n\\[F_{\\text{corr}}(\\lambda) = F(\\lambda) \\times 10^{0.4\\, k_\\lambda\\, X}\\]\n\n\nTwo-Way Airmass Resolution (resolve_airmass)\n_extinction_correct resolves airmass \\(X\\) in priority order:\n\nExplicit airmass argument (AMSOURCE = \"USER\", validated \\(1 \\le X \\le 10\\)).\nFITS Header lookup (AMSOURCE = \"HEADER\"): checks AIRMASS, AIRMASS0, SECZ, and AMASS.\nRA/Dec + UT exposure-averaged estimation (AMSOURCE = \"ESTIMATED\"): if header airmass is absent (as in standard HFOSC headers), estimate_airmass reads RA, DEC, DATE-OBS + TM_START/UT/UTSTART/TIME-OBS, and EXPTIME for HCT_SITE (lat = 32.7794°, lon = 78.9642°, height = 4500.0 m). It computes geometric altitude at exposure start, midpoint, and end, converts via Pickering (2002): \\[X(h) = \\frac{1}{\\sin\\!\\left(h + \\frac{244}{165 + 47\\, h^{1.1}}\\right)}\\] and integrates via Stetson’s midpoint rule \\(X = (X_0 + 4 X_m + X_1) / 6\\).\nInteractive prompt fallback (only when interactive=True).\n\nThe resolved airmass and its provenance are stored in AIRMUSED and AMSOURCE.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "4. Extinction & Flux Calibration"
+    ]
+  },
+  {
+    "objectID": "flux.html#instrument-response-modeling-build_instrument_response",
+    "href": "flux.html#instrument-response-modeling-build_instrument_response",
+    "title": "4. Extinction, Instrument Response & Flux Calibration",
+    "section": "2. Instrument Response Modeling (build_instrument_response)",
+    "text": "2. Instrument Response Modeling (build_instrument_response)\n\nCALSPEC Standards & Resolution Degradation\nTwo STIS/NICMOS CALSPEC standards are bundled in calspec/:\n\ncalspec/feige34_stis_006.fits (DEFAULT_CALSPEC_FITS)\ncalspec/feige110_stisnic_008.fits\n\nTo match HFOSC’s spectral resolving power (\\(R = \\lambda / \\mathrm{FWHM} = 1200\\), HFOSC_RESOLUTION), _degrade_to_resolution resamples the overlapping CALSPEC flux onto a uniform \\(\\ln \\lambda\\) grid and applies a Gaussian convolution with \\(\\sigma_{\\ln \\lambda} = (R \\cdot 2.35482)^{-1}\\).\n\n\nTelluric Masking & Continuum Fitting\n\nThe extinction-corrected standard-star count rate (\\(\\text{flux} / \\text{EXPTIME}\\)) is divided by the degraded CALSPEC spectrum and optionally median-normalized (normalize_response=True).\nEdge regions and major telluric absorption bands are masked per grism (DEFAULT_GRISM_MASKS):\n\n\n\n\n\n\n\n\n\nGrism\nUsable Fit Range (Å)\nMasked Telluric / Edge Intervals (Å)\n\n\n\n\nGrism 7\n4000 – 7590\n(0, 4000), (6830, 6950), (7160, 7340), (7590, 99999)\n\n\nGrism 8\n5240 – 9180\n(0, 5240), (6830, 6950), (7160, 7340), (7560, 7730), (8050, 8310), (9180, 99999)\n\n\n\n\nTo prevent deep telluric troughs from pulling down the running filter near mask boundaries, masked pixels are linearly bridged before applying a running median filter (scipy.ndimage.percentile_filter(..., percentile=50, size=filter_size) with filter_size=350), and a smooth polynomial (poly_deg=10) is fitted over the unmasked pixels inside fit_range.\n\n\n\nApplying Response Correction (apply_response_correction)\nCorrects the science target for atmospheric extinction, converts to count rate (\\(\\text{EXPTIME}\\)), and divides by response_poly(wave) within fit_range (clamping response &lt;= 1e-12 or out-of-range pixels to NaN with QUALITY = 1).\nfrom spectrotools import flux_calibrator as fc\n\nresp = fc.build_instrument_response(\n    std_input=\"yk100078_wavecalibrated.fits\",\n    grism=None,          # Auto-detects Grism 7 or 8 from FITS header\n    plot=True,\n    interactive=False,\n)\n\nrespc = fc.apply_response_correction(\n    sci_input=\"yj160025_wavecalibrated.fits\",\n    resp_dict=resp,\n    plot=True,\n    interactive=False,\n)",
+    "crumbs": [
+      "Reduction Pipeline",
+      "4. Extinction & Flux Calibration"
+    ]
+  },
+  {
+    "objectID": "flux.html#photometric-flux-calibration-finalize_flux_calibration",
+    "href": "flux.html#photometric-flux-calibration-finalize_flux_calibration",
+    "title": "4. Extinction, Instrument Response & Flux Calibration",
+    "section": "3. Photometric Flux Calibration (finalize_flux_calibration)",
+    "text": "3. Photometric Flux Calibration (finalize_flux_calibration)\nSlit losses and non-photometric sky conditions mean a long-slit standard star establishes the relative spectral shape, while contemporaneous broadband photometry sets the absolute flux scale.\n\nSupported Photometric Systems & Zero-Points\nZP_FLUX_DICT stores zero-magnitude flux densities \\(f_{\\lambda,0}\\) in units of \\(10^{-11}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\):\n\n\n\n\n\n\n\n\n\n\nSystem\nBand\nEffective / Pivot \\(\\lambda\\) (Å)\n\\(f_{\\lambda,0}\\) (\\(10^{-11}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\))\nAliases\n\n\n\n\nVega (Bessell 1998)\nU\n3660.0\n417.5\n—\n\n\nVega (Bessell 1998)\nB\n4380.0\n632.0\n—\n\n\nVega (Bessell 1998)\nV\n5450.0\n363.1\n—\n\n\nVega (Bessell 1998)\nR\n6410.0\n217.7\n—\n\n\nVega (Bessell 1998)\nI\n7980.0\n112.6\n—\n\n\nVega (Gaia)\nGAIA-BP\n5035.75\n407.852\n—\n\n\nVega (Gaia)\nGAIA-G\n5822.39\n250.386\n—\n\n\nVega (Gaia)\nGAIA-RP\n7619.96\n126.902\n—\n\n\nAB (ZTF)\nZTF-g\nPivot \\(\\lambda_{\\text{piv}}\\)\n475.724\nzg, ztfg\n\n\nAB (ZTF)\nZTF-r\nPivot \\(\\lambda_{\\text{piv}}\\)\n264.344\nzr, ztfr\n\n\nAB (ZTF)\nZTF-i\nPivot \\(\\lambda_{\\text{piv}}\\)\n175.867\nzi, ztfi\n\n\n\nFor ZTF AB bands, ZP_WAVE_DICT computes the exact pivot wavelength \\(\\lambda_{\\text{piv}} = \\sqrt{f_{\\nu,\\text{AB}}\\, c / f_{\\lambda,0}}\\) where \\(f_{\\nu,\\text{AB}} = 3.631 \\times 10^{-20}\\ \\mathrm{erg\\ s^{-1}\\ cm^{-2}\\ Hz^{-1}}\\).\n\n\nScaling Modes & Relative Fallback\nFor each usable band inside the grism’s wavelength range, calibrate_flux_with_photometry measures the spectrum’s median-filtered continuum (continuum_window=350) at the filter wavelength and computes the scale ratio \\(S_i = f_{\\text{spec,cont}}(\\lambda_i) / f_{\\text{phot},i}\\):\n\nmode=\"constant\" (default): Recommended for single-band scaling (V or ZTF-r) or multi-band consistency. Computes the inverse-variance weighted mean in log space: \\[\\ln S_{\\text{master}} = \\frac{\\sum w_i \\ln S_i}{\\sum w_i}, \\qquad w_i = \\left(\\frac{\\sigma_{f,i}}{f_{\\text{phot},i}}\\right)^{-2}\\] recording PHOTERR and printing \\(S_{\\text{blue}} / S_{\\text{red}}\\) as a color consistency check.\nmode=\"linear\": Fits a straight-line tilt \\(S(\\lambda) = a \\lambda + b\\) across \\(\\ge 2\\) bands (automatically falling back to \"constant\" if fewer than 2 usable bands remain, and holding flat outside the anchor span unless linear_extrapolate=True).\nRelative fallback (photometry=None): If no usable photometry is provided (or interactive prompt is skipped), finalize_flux_calibration returns absolute_calibration=False and keeps the spectrum in response-corrected relative counts/s (CALMODE = \"RELATIVE\").\n\nAbsolute outputs are scaled by \\(10^{4}\\) to standard \\(10^{-15}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\) units (CALMODE = \"ABSOLUTE\").\nfinal = fc.finalize_flux_calibration(\n    respc_result=respc,\n    photometry={\"V\": (13.70, 0.02), \"R\": (12.15, 0.02)},\n    mode=\"constant\",\n    plot=True,\n    interactive=False,\n)\nsuffix = \"_fluxcal\" if final[\"absolute_calibration\"] else \"_respc\"\nfc.save_flux_calibrated_spectrum(final, f\"yj160025_wavecalibrated{suffix}.fits\")",
+    "crumbs": [
+      "Reduction Pipeline",
+      "4. Extinction & Flux Calibration"
+    ]
+  },
+  {
+    "objectID": "flux.html#diagnostic-flux-calibration-figures",
+    "href": "flux.html#diagnostic-flux-calibration-figures",
+    "title": "4. Extinction, Instrument Response & Flux Calibration",
+    "section": "Diagnostic Flux Calibration Figures",
+    "text": "Diagnostic Flux Calibration Figures\n\nInstrument Response (*_instrument_response.png)\nTop panel: extinction-corrected standard star counts; bottom panel: raw response ratio (teal), excluded telluric/edge masks (grey bands), and fitted continuum polynomial (orange).\n\nGrism 7 ResponseGrism 8 Response\n\n\n\n\n\n\n\n\nFigure 1: Grism 7 instrument response curve from Feige 34 (gr7_instrument_response.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 2: Grism 8 instrument response curve from Feige 34 (gr8_instrument_response.png).\n\n\n\n\n\n\n\n\nResponse-Corrected Target (*_response_corrected.png)\nShape-corrected science spectrum on the relative counts s^-1 scale prior to photometric anchoring, with uncalibrated ends masked to NaN.\n\nGrism 7 Response-CorrectedGrism 8 Response-Corrected\n\n\n\n\n\n\n\n\nFigure 3: Response-corrected Grism 7 target spectrum (gr7_response_corrected.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 4: Response-corrected Grism 8 target spectrum (gr8_response_corrected.png).\n\n\n\n\n\n\n\n\nFinal Flux-Calibrated Spectrum (*_flux_calibrated.png)\nFinal spectrum in \\(10^{-15}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\) with \\(\\pm 1\\sigma\\) uncertainty shading and crimson photometric anchor markers.\n\nGrism 7 Flux-CalibratedGrism 8 Flux-Calibrated\n\n\n\n\n\n\n\n\nFigure 5: Flux-calibrated Grism 7 target spectrum (gr7_flux_calibrated.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 6: Flux-calibrated Grism 8 target spectrum (gr8_flux_calibrated.png).",
+    "crumbs": [
+      "Reduction Pipeline",
+      "4. Extinction & Flux Calibration"
+    ]
+  },
+  {
+    "objectID": "wavelength.html",
+    "href": "wavelength.html",
+    "title": "3. Wavelength Calibration",
+    "section": "",
+    "text": "The spectrotools.wavelength_calibrator module converts pixel coordinates along the dispersion axis to physical wavelengths (Å) and corrects nightly instrumental flexure shifts by cross-correlating the extracted arc lamp spectrum against a reference arc template.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "3. Wavelength Calibration"
+    ]
+  },
+  {
+    "objectID": "wavelength.html#built-in-hfosc-grism-references",
+    "href": "wavelength.html#built-in-hfosc-grism-references",
+    "title": "3. Wavelength Calibration",
+    "section": "Built-In HFOSC Grism References",
+    "text": "Built-In HFOSC Grism References\nReference line lists and master arc profiles live in calibration/ at the repository root and are resolved portably via Path(__file__).resolve().parent.parent / \"calibration\":\n\n\n\n\n\n\n\n\n\nGrism\nLamp\nJSON Line Map\nMaster Reference Profile\n\n\n\n\nGrism 7\nFeAr\ncalibration/fearlamp_reference.json\ncalibration/master_FeAr_reference_arc_profile.npy\n\n\nGrism 8\nFeNe\ncalibration/fenelamp_reference.json\ncalibration/master_FeNe_reference_arc_profile.npy\n\n\n\nUse get_arc_calibration_files(grism=8, json_ref_path=None, ref_arc_flux_path=None) to inspect or override either path for custom setups or other grisms.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "3. Wavelength Calibration"
+    ]
+  },
+  {
+    "objectID": "wavelength.html#calibration-workflow",
+    "href": "wavelength.html#calibration-workflow",
+    "title": "3. Wavelength Calibration",
+    "section": "Calibration Workflow",
+    "text": "Calibration Workflow\n\n1. Reference Dispersion Fit (load_wavelength_reference)\nReads pixels and wavelength arrays from the JSON line map, fits a polynomial solution (default order=3, cubic), and prints the number of lines loaded and the polynomial RMS residual in Ångströms (e.g., 0.0038 Å for the 18-line Grism 7 FeAr map and 0.0027 Å for the 20-line Grism 8 FeNe map).\n\n\n2. Cross-Correlation Flexure Shift (calculate_nightly_shift)\nZ-score normalizes both the reference arc profile and tonight’s extracted arc profile, computes full cross-correlation (scipy.signal.correlate(..., mode=\"same\")) across pixel lags (correlation_lags), and selects the peak lag pixel_shift:\n\nA positive pixel_shift indicates tonight’s arc is shifted toward larger pixel indices relative to the reference template.\n\n\n\n3. Flexure-Corrected Wavelength Mapping (calibrate_wavelengths)\nEvaluates the reference polynomial at shifted pixel coordinates:\n\\[\\lambda(x) = P_{\\text{ref}}(x - \\text{pixel\\_shift})\\]\nand prints a dispersion summary table including pixel range, wavelength coverage, mean dispersion, and min/max dispersion (\\(\\text{\\AA/pixel}\\)).\nfrom spectrotools import wavelength_calibrator as calibrator\n\ncalibrated = calibrator.run_wavelength_calibration(\n    night_flux_dict=result,\n    grism=7,   # or grism=8\n    plot=True,\n)\nrun_wavelength_calibration returns {\"wavelength\", \"flux\", \"error\", \"sky\"} ready for output_saver.save_calibrated_spectrum or direct pass-through to flux_calibrator.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "3. Wavelength Calibration"
+    ]
+  },
+  {
+    "objectID": "wavelength.html#diagnostic-wavelength-calibration-plots",
+    "href": "wavelength.html#diagnostic-wavelength-calibration-plots",
+    "title": "3. Wavelength Calibration",
+    "section": "Diagnostic Wavelength Calibration Plots",
+    "text": "Diagnostic Wavelength Calibration Plots\n\nArc Cross-Correlation (*_arc_xcorr.png)\nShows the normalized cross-correlation curve versus pixel lag and marks the detected peak flexure shift (0 px for the example Gr7 run; -3 px for Gr8).\n\nGrism 7 (FeAr) Cross-CorrelationGrism 8 (FeNe) Cross-Correlation\n\n\n\n\n\n\n\n\nFigure 1: Grism 7 FeAr arc lamp cross-correlation (gr7_arc_xcorr.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 2: Grism 8 FeNe arc lamp cross-correlation (gr8_arc_xcorr.png).\n\n\n\n\n\n\n\n\nWavelength-Calibrated 1D Spectrum (*_wavecal_spectrum.png)\nDisplays the extracted science flux (navy) and \\(\\pm 1\\sigma\\) uncertainty band (grey) mapped onto physical wavelength (Å).\n\nGrism 7 Wavecal SpectrumGrism 8 Wavecal Spectrum\n\n\n\n\n\n\n\n\nFigure 3: Wavelength-calibrated Grism 7 spectrum (gr7_wavecal_spectrum.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 4: Wavelength-calibrated Grism 8 spectrum (gr8_wavecal_spectrum.png).",
+    "crumbs": [
+      "Reduction Pipeline",
+      "3. Wavelength Calibration"
+    ]
+  },
+  {
+    "objectID": "walkthrough.html",
+    "href": "walkthrough.html",
+    "title": "End-to-End Walkthrough",
+    "section": "",
+    "text": "This walkthrough mirrors Example/example-notebook-v2.ipynb, reducing multi-grism HFOSC observations of the science target GI Tau (yj160025.fits in Grism 7, yj160026.fits in Grism 8) alongside the spectrophotometric standard Feige 34 (yk100078.fits in Grism 7, yk100079.fits in Grism 8).",
+    "crumbs": [
+      "Outputs & Reference",
+      "End-to-End Walkthrough"
+    ]
+  },
+  {
+    "objectID": "walkthrough.html#step-0-imports-working-directory-report-logger",
+    "href": "walkthrough.html#step-0-imports-working-directory-report-logger",
+    "title": "End-to-End Walkthrough",
+    "section": "Step 0: Imports, Working Directory & Report Logger",
+    "text": "Step 0: Imports, Working Directory & Report Logger\nimport os\nfrom pathlib import Path\nimport numpy as np\nimport matplotlib.pyplot as plt\nfrom astropy.nddata import CCDData\nimport astropy.units as u\n\nfrom spectrotools import bias\nfrom spectrotools import cosmic\nfrom spectrotools import flat\nfrom spectrotools import spectrum_extractor as extractor\nfrom spectrotools import wavelength_calibrator as calibrator\nfrom spectrotools import flux_calibrator as fc\nfrom spectrotools import report_logger as rlog\nfrom spectrotools import output_saver\n\n# Run from the directory containing your FITS data\ndata_directory = Path.cwd()\nif (data_directory / \"Example\").is_dir() and data_directory.name not in (\"Example\", \"example\"):\n    data_directory = data_directory / \"Example\"\nos.chdir(data_directory)\n\nrlog.start_report(\"report.txt\", overwrite=True, title=\"HFOSC Reduction Report\")\nConfigure the run dictionary with bias, science/standard, arc, and halogen flat frames:\npipeline_config = {\n    \"bias_files\": [\"yj160010.fits\", \"yj160029.fits\", \"yj160036.fits\"],\n    \"science_raw\": [\"yj160025.fits\", \"yj160026.fits\", \"yk100078.fits\", \"yk100079.fits\"],\n    \"arc_raw\": [\"yj160028.fits\", \"yj160027.fits\", \"yk100081.fits\", \"yk100080.fits\"],\n    \"flat_files\": [\n        \"yk100082.fits\", \"yk100083.fits\", \"yk100084.fits\",  # Grism 7 halogen flats\n        \"yk100085.fits\", \"yk100086.fits\", \"yk100087.fits\",  # Grism 8 halogen flats\n    ],\n    \"dispaxis\": 1,   # 1 = vertical dispersion (transpose before extraction)\n    \"aperture\": 10,\n    \"show_plots\": True,\n}",
+    "crumbs": [
+      "Outputs & Reference",
+      "End-to-End Walkthrough"
+    ]
+  },
+  {
+    "objectID": "walkthrough.html#step-1-master-bias-creation",
+    "href": "walkthrough.html#step-1-master-bias-creation",
+    "title": "End-to-End Walkthrough",
+    "section": "Step 1: Master Bias Creation",
+    "text": "Step 1: Master Bias Creation\nmaster_bias = bias.make_master_bias(pipeline_config[\"bias_files\"])\nExpected console/report output:\nMaster Bias Statistics\n--------------------------------------------------\nShape          : 3500 x 250\nTotal Pixels   : 875,000\nMinimum        : 0.000\nMaximum        : 636.000\nMean           : 497.818\nMedian         : 499.000\nStand. Dev.    : 32.704\n--------------------------------------------------",
+    "crumbs": [
+      "Outputs & Reference",
+      "End-to-End Walkthrough"
+    ]
+  },
+  {
+    "objectID": "walkthrough.html#step-2-bias-subtraction-la-cosmic-optional-flat-fielding",
+    "href": "walkthrough.html#step-2-bias-subtraction-la-cosmic-optional-flat-fielding",
+    "title": "End-to-End Walkthrough",
+    "section": "Step 2: Bias Subtraction, LA-Cosmic & Optional Flat-Fielding",
+    "text": "Step 2: Bias Subtraction, LA-Cosmic & Optional Flat-Fielding\nFor each exposure (illustrated here for Grism 7 science yj160025.fits; repeat with the Grism 8 slice flat_files[3:] for yj160026.fits and standards yk100078.fits, yk100079.fits):\n# 1. Bias subtraction\nsci_raw = pipeline_config[\"science_raw\"][0]\nbias.subtract_bias(sci_raw, master_bias)\nsci_bias_sub_path = sci_raw[:-5] + \"bias_sub.fits\"\n\n# 2. LA-Cosmic rejection\nsci_ccd = CCDData.read(sci_bias_sub_path, unit=u.adu)\nclean_sci = cosmic.remove_cosmics(sci_ccd, sci_bias_sub_path)\nsci_clean_path = sci_bias_sub_path[:-5] + \"cosmic_clean.fits\"\n\n# 3. Optional halogen flat-fielding\nmaster_flat_gr7 = flat.make_master_flat(\n    flat_files=pipeline_config[\"flat_files\"][0:3],\n    master_bias=master_bias,\n    poly_deg=9,\n    plot=pipeline_config[\"show_plots\"],\n)\nsci_flat_path = sci_clean_path[:-5] + \"_flat_corr.fits\"\nscience_flat = flat.apply_flat(clean_sci, master_flat_gr7, output_file=sci_flat_path)\nExpected console/report output:\n[Flat] Built normalized master flat from 3 frame(s) (method=poly, illum_norm=True, median=1.0000, std=0.0511, clamped=3505 px / 0.40%).\n[Plot] Saved diagnostic plot to: plots/gr7_master_flat.png\n[Flat] WARNING: Header mismatch for GRISM: image='ACTIVE' vs master_flat='4 Grism 7'.\n[Flat] Saved flat-fielded frame to: yj160025bias_subcosmic_clean_flat_corr.fits\n\nGrism 7 Master FlatGrism 8 Master Flat\n\n\n\n\n\nNormalized Grism 7 halogen master flat (gr7_master_flat.png).\n\n\n\n\n\n\n\nNormalized Grism 8 halogen master flat (gr8_master_flat.png).",
+    "crumbs": [
+      "Outputs & Reference",
+      "End-to-End Walkthrough"
+    ]
+  },
+  {
+    "objectID": "walkthrough.html#step-3-optimal-extraction-wavelength-calibration",
+    "href": "walkthrough.html#step-3-optimal-extraction-wavelength-calibration",
+    "title": "End-to-End Walkthrough",
+    "section": "Step 3: Optimal Extraction & Wavelength Calibration",
+    "text": "Step 3: Optimal Extraction & Wavelength Calibration\nTranspose CCDData.data when dispaxis == 1, extract both target and paired arc, run run_wavelength_calibration with grism=7 or grism=8, and save the 1D FITS table:\nimage = CCDData.read(sci_flat_path, unit=u.adu)\narc_image = CCDData.read(pipeline_config[\"arc_raw\"][0], unit=u.adu)\n\nif pipeline_config[\"dispaxis\"] == 1:\n    image.data = image.data.T.astype(float)\n    arc_image.data = arc_image.data.T.astype(float)\n\nextracted = extractor.extract_spectrum(\n    image,\n    arc_image,\n    aperture=pipeline_config[\"aperture\"],\n)\nextractor.plot_extracted_arrays(extracted)\n\nwavecal = calibrator.run_wavelength_calibration(\n    night_flux_dict=extracted,\n    grism=7,\n    plot=pipeline_config[\"show_plots\"],\n)\noutput_saver.save_calibrated_spectrum(wavecal, sci_raw)\nExpected console/report output (Grism 7 and Grism 8):\n--- Running Nightly Wavelength Calibration ---\nUsing Grism 7 reference JSON: fearlamp_reference.json\nUsing Grism 7 reference arc : master_FeAr_reference_arc_profile.npy\nSuccessfully loaded 18 calibration lines.\nWavelength RMS residual: 0.0038 Å\n[Plot] Saved diagnostic plot to: plots/gr7_arc_xcorr.png\nCalculated instrumental flexure shift: +0.00 pixels\n...\nWavelength solution generated. Range: 7941.36Å to 2802.62Å\n[Plot] Saved diagnostic plot to: plots/gr7_wavecal_spectrum.png\nSuccessfully saved finalized spectrum to: yj160025_wavecalibrated.fits\n\nGrism 7 Trace & ExtractionGrism 8 Trace & Extraction\n\n\n\n\n\nGrism 7 spectral trace map (gr7_trace_map.png).\n\n\n\n\n\nGrism 7 cross-dispersion profile (gr7_spatial_profile.png).\n\n\n\n\n\nGrism 7 extracted arrays (gr7_extracted_spectrum.png).\n\n\n\n\n\n\n\nGrism 8 spectral trace map (gr8_trace_map.png).\n\n\n\n\n\nGrism 8 cross-dispersion profile (gr8_spatial_profile.png).\n\n\n\n\n\nGrism 8 extracted arrays (gr8_extracted_spectrum.png).\n\n\n\n\n\n\nGrism 7 WavecalGrism 8 Wavecal\n\n\n\n\n\nGrism 7 FeAr arc cross-correlation (gr7_arc_xcorr.png).\n\n\n\n\n\nGrism 7 wavelength-calibrated spectrum (gr7_wavecal_spectrum.png).\n\n\n\n\n\n\n\nGrism 8 FeNe arc cross-correlation (gr8_arc_xcorr.png).\n\n\n\n\n\nGrism 8 wavelength-calibrated spectrum (gr8_wavecal_spectrum.png).",
+    "crumbs": [
+      "Outputs & Reference",
+      "End-to-End Walkthrough"
+    ]
+  },
+  {
+    "objectID": "walkthrough.html#step-4-instrument-response-photometric-flux-calibration",
+    "href": "walkthrough.html#step-4-instrument-response-photometric-flux-calibration",
+    "title": "End-to-End Walkthrough",
+    "section": "Step 4: Instrument Response & Photometric Flux Calibration",
+    "text": "Step 4: Instrument Response & Photometric Flux Calibration\nAfter generating yk100078_wavecalibrated.fits (Feige 34, Grism 7) and yk100079_wavecalibrated.fits (Feige 34, Grism 8), build the instrument response and flux-calibrate both science grisms:\n# Example shown for Grism 8 (repeat identically with yk100078 / yj160025 for Grism 7)\nstd_fits = Path(\"yk100079_wavecalibrated.fits\")\nsci_fits = Path(\"yj160026_wavecalibrated.fits\")\n\nresp = fc.build_instrument_response(\n    std_input=std_fits,\n    grism=None,          # Auto-detects Grism 7 or 8 from header\n    plot=True,\n    interactive=False,\n)\n\nrespc = fc.apply_response_correction(\n    sci_input=sci_fits,\n    resp_dict=resp,\n    plot=True,\n    interactive=False,\n)\n\nfinal = fc.finalize_flux_calibration(\n    respc_result=respc,\n    photometry={\"V\": (13.70, 0.02), \"R\": (12.15, 0.02), \"I\": (11.06, 0.02)},\n    mode=\"linear\",       # or \"constant\" (default)\n    plot=True,\n    interactive=False,\n)\n\nsuffix = \"_fluxcal\" if final[\"absolute_calibration\"] else \"_respc\"\nout_fits = sci_fits.with_name(f\"{sci_fits.stem}{suffix}.fits\")\nfc.save_flux_calibrated_spectrum(final, output_file=str(out_fits))\n\nrlog.stop_report()\nExpected console/report output (Grism 8):\n--- Building Instrument Response Curve ---\n  [Airmass] standard star: not in header -&gt; estimating from RA/Dec and UT date/time for IAO Hanle (HCT)\n  [Airmass] standard star: ESTIMATED 1.138  (start 1.148, mid 1.138, end 1.129; alt_mid 61.4 deg; UT start 2015-11-10 23:43:03.000)\n  [Extinction] Applied atmospheric correction (AIRMASS = 1.138, ESTIMATED)\n  CALSPEC degraded to R = 1200 (FWHM = lambda/R).\n[Plot] Saved diagnostic plot to: plots/gr8_instrument_response.png\n--- Applying Instrument Response Correction ---\n  [Airmass] science spectrum: not in header -&gt; estimating from RA/Dec and UT date/time for IAO Hanle (HCT)\n  [Airmass] science spectrum: ESTIMATED 1.026  (start 1.017, mid 1.025, end 1.037; alt_mid 77.3 deg; UT start 2015-10-16 22:05:45.000)\n  [Extinction] Applied atmospheric correction (AIRMASS = 1.026, ESTIMATED)\n  429/3500 pixels set to NaN (outside response range or invalid).\n[Plot] Saved diagnostic plot to: plots/gr8_response_corrected.png\n--- Photometric Flux Calibration (Mode: LINEAR) ---\n  V       (5450 A): Mag 13.70 -&gt; Flux 1.202e-03 [10^-11 erg/s/cm2/A]\n  R       (6410 A): Mag 12.15 -&gt; Flux 3.005e-03 [10^-11 erg/s/cm2/A]\n  I       (7980 A): Mag 11.06 -&gt; Flux 4.242e-03 [10^-11 erg/s/cm2/A]\n...\n[Plot] Saved diagnostic plot to: plots/gr8_flux_calibrated.png\nSaved spectrum to: yj160026_wavecalibrated_fluxcal.fits\n\nGrism 7 Flux CalibrationGrism 8 Flux Calibration\n\n\n\n\n\nGrism 7 instrument response (gr7_instrument_response.png).\n\n\n\n\n\nGrism 7 response-corrected spectrum (gr7_response_corrected.png).\n\n\n\n\n\nGrism 7 final flux-calibrated spectrum (gr7_flux_calibrated.png).\n\n\n\n\n\n\n\nGrism 8 instrument response (gr8_instrument_response.png).\n\n\n\n\n\nGrism 8 response-corrected spectrum (gr8_response_corrected.png).\n\n\n\n\n\nGrism 8 final flux-calibrated spectrum (gr8_flux_calibrated.png).",
+    "crumbs": [
+      "Outputs & Reference",
+      "End-to-End Walkthrough"
+    ]
+  },
+  {
+    "objectID": "api.html",
+    "href": "api.html",
+    "title": "API Reference",
+    "section": "",
+    "text": "Summary of all public functions across the 8 modules exported in spectrotools.__all__:\n['bias', 'cosmic', 'flat', 'spectrum_extractor', 'wavelength_calibrator', 'output_saver', 'flux_calibrator', 'report_logger']",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.bias",
+    "href": "api.html#spectrotools.bias",
+    "title": "API Reference",
+    "section": "spectrotools.bias",
+    "text": "spectrotools.bias\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nmake_master_bias\nmake_master_bias(files)\nCCDData median master bias (also writes master_biaspython.fits)\n\n\nsubtract_bias\nsubtract_bias(image_name, master_bias)\nCCDData bias-subtracted frame (also writes *bias_sub.fits)",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.cosmic",
+    "href": "api.html#spectrotools.cosmic",
+    "title": "API Reference",
+    "section": "spectrotools.cosmic",
+    "text": "spectrotools.cosmic\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nremove_cosmics\nremove_cosmics(image, image_name)\nCCDData with LA-Cosmic cleaned .data and boolean .mask (gain=1.8, read_noise=6.3, satlevel=65535; writes *cosmic_clean.fits)",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.flat",
+    "href": "api.html#spectrotools.flat",
+    "title": "API Reference",
+    "section": "spectrotools.flat",
+    "text": "spectrotools.flat\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nmake_master_flat\nmake_master_flat(flat_files, master_bias=None, fit_method='poly', poly_deg=9, spline_knots=None, sigma_clip=3.0, max_iter=5, spatial_slice=None, normalize_illumination=True, min_profile_frac=0.05, min_flat_val=0.2, max_flat_val=2.0, saturation=65535.0, sat_fraction=0.9, output_file=None, plot=False, grism=None, plot_dir='plots', plot_prefix=None)\nCCDData normalized dimensionless 2D master flat with BADMASK, or None if flat_files is empty/None\n\n\napply_flat\napply_flat(image, master_flat=None, output_file=None)\nFlat-corrected CCDData or ndarray (no-op if master_flat=None; optional FITS output)",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.spectrum_extractor",
+    "href": "api.html#spectrotools.spectrum_extractor",
+    "title": "API Reference",
+    "section": "spectrotools.spectrum_extractor",
+    "text": "spectrotools.spectrum_extractor\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nfind_trace\nfind_trace(image, order=3, plot=True, plot_dir='plots', plot_prefix=None, grism=None)\nnumpy.poly1d trace function row = trace(col)\n\n\nestimate_variance\nestimate_variance(data_sub, sky_level, gain, read_noise, dark_current=0.0, exptime=1.0)\n1D/2D physical variance array (\\(\\mathrm{ADU}^2\\))\n\n\nbuild_spatial_profile\nbuild_spatial_profile(image_sub, trace, sky_per_pixel, aperture=8, gain=1.8, read_noise=6.3, dark_current=0.0, exptime=1.0, sample_step=30)\n(mean_profile, relative_grid) empirical spatial profile template\n\n\nextract_sky_background\nextract_sky_background(image, trace, aperture=8, sky_gap=15, sky_width=8)\n1D array sky_per_pixel along dispersion\n\n\nplot_spatial_profile\nplot_spatial_profile(image, trace, width=40, aperture=8, sky_gap=20, sky_width=8, plot_dir='plots', plot_prefix=None, grism=None)\nDisplays and saves &lt;prefix&gt;_spatial_profile.png\n\n\noptimal_extract\noptimal_extract(image, trace, aperture=8, gain=1.8, read_noise=6.3, dark_current=0.0, exptime=1.0, sky_per_pixel=None, precomputed_profile=None)\ndict: {\"flux\", \"error\", \"profile\", \"relative_grid\"}\n\n\nextract_spectrum\nextract_spectrum(image, arc_image, aperture=8, gain=1.8, read_noise=6.3, plot=True, plot_dir='plots', plot_prefix=None, grism=None)\ndict: {\"flux\", \"error\", \"sky\", \"arc\", \"trace\", \"grism\", \"header\", \"plot_prefix\"}\n\n\nplot_extracted_arrays\nplot_extracted_arrays(extract_dict, plot_dir='plots', plot_prefix=None, grism=None)\nDisplays and saves &lt;prefix&gt;_extracted_spectrum.png",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.wavelength_calibrator",
+    "href": "api.html#spectrotools.wavelength_calibrator",
+    "title": "API Reference",
+    "section": "spectrotools.wavelength_calibrator",
+    "text": "spectrotools.wavelength_calibrator\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nget_arc_calibration_files\nget_arc_calibration_files(grism=8, json_ref_path=None, ref_arc_flux_path=None)\n(Path(json_file), Path(arc_file)) from calibration/ or overrides\n\n\ncalculate_nightly_shift\ncalculate_nightly_shift(ref_arc_flux, night_arc_flux, plot=False, grism=None, plot_dir='plots', plot_prefix=None)\nInteger/float pixel flexure shift from arc cross-correlation\n\n\nload_wavelength_reference\nload_wavelength_reference(file_path, order=3)\nPolynomial coefficients array fitted to pixel-wavelength pairs\n\n\ncalibrate_wavelengths\ncalibrate_wavelengths(pixel_array, ref_trace_poly, pixel_shift)\n1D calibrated wavelength array (\\(\\text{\\AA}\\))\n\n\nrun_wavelength_calibration\nrun_wavelength_calibration(night_flux_dict, grism=8, json_ref_path=None, ref_arc_flux_path=None, plot=True, plot_dir='plots', plot_prefix=None)\ndict: {\"wavelength\", \"flux\", \"error\", \"sky\"}",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.flux_calibrator",
+    "href": "api.html#spectrotools.flux_calibrator",
+    "title": "API Reference",
+    "section": "spectrotools.flux_calibrator",
+    "text": "spectrotools.flux_calibrator\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nmag2flux\nmag2flux(mag, mag_err, band)\n(flux, flux_err, wavelength_A) in \\(10^{-11}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\)\n\n\nload_extinction_file\nload_extinction_file(filepath)\n(wave_ext, mag_ext) sorted extinction arrays\n\n\nestimate_airmass\nestimate_airmass(ra_deg, dec_deg, t_start, exptime=0.0, site=None)\ndict: {\"airmass\", \"x_start\", \"x_mid\", \"x_end\", \"alt_mid\"} (Pickering 2002 + Stetson)\n\n\nresolve_airmass\nresolve_airmass(header, interactive=False, site=None, label='spectrum')\n(airmass_or_None, source) (HEADER / ESTIMATED / USER / UNAVAILABLE)\n\n\napply_atmospheric_extinction\napply_atmospheric_extinction(wavelength, flux, error, sky, header, ext_file, airmass=None, interactive=False, site=None)\n(flux, error, sky) corrected to airmass \\(X = 0\\)\n\n\nbuild_instrument_response\nbuild_instrument_response(std_input, calspec_fits_path=DEFAULT_CALSPEC_FITS, ext_file=DEFAULT_EXT_FILE, grism=None, mask_ranges=None, poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION, normalize_response=True, plot=True, airmass=None, exptime=None, interactive=False, site=None, plot_dir='plots', plot_prefix=None)\ndict containing \"response_poly\", \"response_curve\", \"fit_range\", \"grism\", \"mask_ranges\", \"std_airmass\", etc.\n\n\napply_response_correction\napply_response_correction(sci_input, resp_dict, raw_sci_file=None, plot=True, airmass=None, exptime=None, interactive=None, site=None, plot_dir='plots', plot_prefix=None)\ndict containing corrected \"wavelength\", \"flux\", \"error\", \"sky\", \"quality\", \"header\", \"response_curve\"\n\n\ncalibrate_flux_with_photometry\ncalibrate_flux_with_photometry(respc_dict, bands, mags, mag_errs=None, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)\ndict scaled to \\(10^{-15}\\ \\mathrm{erg\\ cm^{-2}\\ s^{-1}\\ \\AA^{-1}}\\) (\"scale_array\", \"bands_used\", \"scale_mode\", \"phot_rel_err\")\n\n\nget_photometry\nget_photometry(photometry=None, interactive=False)\n(bands, mags, mag_errs) or None\n\n\nfinalize_flux_calibration\nfinalize_flux_calibration(respc_result, photometry=None, interactive=False, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)\nFinal dict (absolute_calibration=True/False, updated header copy with CALMODE)\n\n\nsave_flux_calibrated_spectrum\nsave_flux_calibrated_spectrum(result, output_file, reduced_by='spectrotools')\nOutput FITS path written with 6-column SPECTRUM table",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.output_saver",
+    "href": "api.html#spectrotools.output_saver",
+    "title": "API Reference",
+    "section": "spectrotools.output_saver",
+    "text": "spectrotools.output_saver\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nsave_calibrated_spectrum\nsave_calibrated_spectrum(calibrated_dict, raw_science_file, output_file=None)\nOutput FITS path written (*_wavecalibrated.fits, 4-column SPECTRUM table)",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "api.html#spectrotools.report_logger",
+    "href": "api.html#spectrotools.report_logger",
+    "title": "API Reference",
+    "section": "spectrotools.report_logger",
+    "text": "spectrotools.report_logger\n\n\n\n\n\n\n\n\nFunction\nSignature & Key Defaults\nReturns\n\n\n\n\nlog_report\nlog_report(report_path='report.txt', mode='a', title=None)\nContext manager teeing sys.stdout to report_path\n\n\nstart_report\nstart_report(report_path='report.txt', overwrite=True, title='HFOSC Reduction Report')\nStarts persistent stdout mirroring for multi-cell notebooks\n\n\nstop_report\nstop_report()\nRestores sys.stdout and closes active report file\n\n\nextract_grism_number\nextract_grism_number(header)\nInteger grism ID parsed from GRISM keyword, or None\n\n\nresolve_plot_prefix\nresolve_plot_prefix(grism=None, header=None, plot_prefix=None, extra_headers=None)\nSanitized plot tag (e.g. 'gr7', 'gr8') or None\n\n\nsave_diagnostic_plot\nsave_diagnostic_plot(fig, plot_name, plot_dir='plots', prefix=None, dpi=150)\nSaved Path (&lt;plot_dir&gt;/&lt;prefix&gt;_&lt;plot_name&gt;.png), or None if plot_dir=None",
+    "crumbs": [
+      "Outputs & Reference",
+      "API Reference"
+    ]
+  },
+  {
+    "objectID": "preprocessing.html",
+    "href": "preprocessing.html",
+    "title": "1. Preprocessing: Bias, Cosmics & Optional Flat-Fielding",
+    "section": "",
+    "text": "SpectroTools executes 2D CCD preprocessing in the following order:\n\\[\\text{raw frame} \\xrightarrow{\\text{bias.py}} \\text{bias-subtracted} \\xrightarrow{\\text{cosmic.py}} \\text{cosmic-cleaned} \\xrightarrow{\\text{flat.py}} \\text{flat-fielded} \\xrightarrow{\\text{extraction}}\\]\n\n\n\n\n\n\nImportantWhy Flat-Fielding Runs After Cosmic-Ray Rejection\n\n\n\nastroscrappy.detect_cosmics models pixel noise variance from raw bias-subtracted ADU counts using the physical detector gain and read noise. Dividing by a flat field before LA-Cosmic alters pixel-to-pixel ADU statistics and can distort cosmic-ray detection thresholds. Because the master flat produced by flat.py is normalized around \\(1.0\\), dividing afterward preserves the count scale required by Horne’s (1986) optimal extraction variance model.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "1. Bias, Cosmics & Flats"
+    ]
+  },
+  {
+    "objectID": "preprocessing.html#recommended-order-of-operations",
+    "href": "preprocessing.html#recommended-order-of-operations",
+    "title": "1. Preprocessing: Bias, Cosmics & Optional Flat-Fielding",
+    "section": "",
+    "text": "SpectroTools executes 2D CCD preprocessing in the following order:\n\\[\\text{raw frame} \\xrightarrow{\\text{bias.py}} \\text{bias-subtracted} \\xrightarrow{\\text{cosmic.py}} \\text{cosmic-cleaned} \\xrightarrow{\\text{flat.py}} \\text{flat-fielded} \\xrightarrow{\\text{extraction}}\\]\n\n\n\n\n\n\nImportantWhy Flat-Fielding Runs After Cosmic-Ray Rejection\n\n\n\nastroscrappy.detect_cosmics models pixel noise variance from raw bias-subtracted ADU counts using the physical detector gain and read noise. Dividing by a flat field before LA-Cosmic alters pixel-to-pixel ADU statistics and can distort cosmic-ray detection thresholds. Because the master flat produced by flat.py is normalized around \\(1.0\\), dividing afterward preserves the count scale required by Horne’s (1986) optimal extraction variance model.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "1. Bias, Cosmics & Flats"
+    ]
+  },
+  {
+    "objectID": "preprocessing.html#master-bias-bias-subtraction-bias.py",
+    "href": "preprocessing.html#master-bias-bias-subtraction-bias.py",
+    "title": "1. Preprocessing: Bias, Cosmics & Optional Flat-Fielding",
+    "section": "Master Bias & Bias Subtraction (bias.py)",
+    "text": "Master Bias & Bias Subtraction (bias.py)\n\nCreating the Master Bias\nbias.make_master_bias(files) reads each zero-exposure frame as CCDData (unit=u.adu), combines them with ccdproc.combine(..., method=\"median\", sigma_clip=True), prints image statistics (min, max, mean, median, std), records NBIAS, COMBINE, BIAS1..N, and DATE in the FITS header, writes master_biaspython.fits, and displays the 2D master bias.\nfrom spectrotools import bias\n\nmaster_bias = bias.make_master_bias([\n    \"yj160010.fits\",\n    \"yj160029.fits\",\n    \"yj160036.fits\",\n])\n\n\nSubtracting Bias from Frames\nbias.subtract_bias(image_name, master_bias) subtracts the master bias via ccdproc.subtract_bias, propagates the original header (stripping NAXIS3/NAXIS4 if present), writes &lt;stem&gt;bias_sub.fits, and returns the bias-subtracted CCDData object.\nbias_sub_sci = bias.subtract_bias(\"yj160025.fits\", master_bias)",
+    "crumbs": [
+      "Reduction Pipeline",
+      "1. Bias, Cosmics & Flats"
+    ]
+  },
+  {
+    "objectID": "preprocessing.html#cosmic-ray-rejection-cosmic.py",
+    "href": "preprocessing.html#cosmic-ray-rejection-cosmic.py",
+    "title": "1. Preprocessing: Bias, Cosmics & Optional Flat-Fielding",
+    "section": "Cosmic-Ray Rejection (cosmic.py)",
+    "text": "Cosmic-Ray Rejection (cosmic.py)\ncosmic.remove_cosmics(image, image_name) cleans cosmic-ray hits using the LA-Cosmic algorithm (astroscrappy.detect_cosmics) configured for standard HFOSC detector parameters:\n\n\n\n\n\n\n\n\nParameter\nDefault Value\nDescription\n\n\n\n\ngain\n1.8 \\(\\mathrm{e^{-}/ADU}\\)\nHFOSC detector gain\n\n\nread_noise\n6.3 \\(\\mathrm{e^{-}}\\)\nHFOSC read noise\n\n\nsaturation_level\n65535 \\(\\mathrm{ADU}\\)\nDetector full-well saturation\n\n\nsigclip\n4.5\nLaplacian-to-noise rejection threshold\n\n\nsigfrac\n0.3\nNeighboring pixel fraction threshold\n\n\nobjlim\n5\nContrast limit against bright point sources\n\n\n\nThe cleaned frame is saved to &lt;image_stem&gt;cosmic_clean.fits with the header keyword NCRPIX recording the number of detected cosmic-ray pixels, and the updated CCDData (with .mask populated) is returned.\nfrom astropy.nddata import CCDData\nimport astropy.units as u\nfrom spectrotools import cosmic\n\nsci_ccd = CCDData.read(\"yj160025bias_sub.fits\", unit=u.adu)\nclean_sci = cosmic.remove_cosmics(sci_ccd, \"yj160025bias_sub.fits\")",
+    "crumbs": [
+      "Reduction Pipeline",
+      "1. Bias, Cosmics & Flats"
+    ]
+  },
+  {
+    "objectID": "preprocessing.html#optional-halogen-flat-fielding-flat.py",
+    "href": "preprocessing.html#optional-halogen-flat-fielding-flat.py",
+    "title": "1. Preprocessing: Bias, Cosmics & Optional Flat-Fielding",
+    "section": "Optional Halogen Flat-Fielding (flat.py)",
+    "text": "Optional Halogen Flat-Fielding (flat.py)\nHFOSC halogen flat frames have a strong spectral lamp continuum along the dispersion axis (columns, axis 1) and a gentle illumination gradient along the slit (rows, axis 0). Removing both leaves only the pixel-to-pixel quantum-efficiency variations and red-end CCD fringing.\n\nBuilding a Normalized Master Flat\nflat.make_master_flat(...) builds a dimensionless 2D master flat through these steps:\n\nSaturation / non-linearity masking: Before bias subtraction or scaling, raw pixels \\(\\ge \\text{sat\\_fraction} \\times \\text{saturation}\\) (default \\(0.9 \\times 65535 = 58981.5\\ \\mathrm{ADU}\\)) are masked as NaN, warning if more than \\(1\\%\\) of pixels saturate.\nBias subtraction & slice scaling: Subtracts master_bias (if supplied), scales each flat frame by its median within spatial_slice (defaults to the central \\(80\\%\\) of rows), and median-combines the stack (warning if \\(&lt; 3\\) frames are given).\nIterative sigma-clipped dispersion normalization: Collapses the combined flat along rows within spatial_slice to form a 1D halogen profile, rejects columns below min_profile_frac (\\(5\\%\\)) of peak lamp flux, and fits a smooth continuum using either:\n\nfit_method=\"poly\" (default poly_deg=9), or\nfit_method=\"spline\" (LSQUnivariateSpline with optional spline_knots), iterating up to max_iter=5 with MAD-based sigma_clip=3.0.\n\nSlit-illumination gradient removal (normalize_illumination=True): Divides out the median spatial profile along the slit so the internal halogen lamp’s illumination gradient is not imprinted onto science sky-subtraction windows.\nTwo-sided clamping & BADMASK FITS output: Pixels outside [min_flat_val, max_flat_val] (default [0.2, 2.0]), non-finite pixels, or columns below min_profile_frac are clamped to 1.0 and flagged True in the boolean mask (BADMASK uint8 extension if output_file is written). Header keywords FLTMETH, FLTILUM, and FLTBAD record the configuration.\n\n\n\nApplying the Master Flat\nflat.apply_flat(image, master_flat=None, output_file=None):\n\nActs as a safe no-op if master_flat=None (or if flat_files=None / [] was passed to make_master_flat).\nChecks header compatibility across GRISM, SLIT, CCDSUM, and BINNING, printing a warning if science and flat frames mismatch (useful when HFOSC science headers report GRISM='ACTIVE').\nGuards against non-positive or non-finite values in the flat, divides science / master_flat, records FLATCOR = True, and optionally writes output_file.\n\nfrom spectrotools import flat\n\nmaster_flat = flat.make_master_flat(\n    flat_files=[\"yk100082.fits\", \"yk100083.fits\", \"yk100084.fits\"],\n    master_bias=master_bias,\n    fit_method=\"poly\",\n    poly_deg=9,\n    normalize_illumination=True,\n    output_file=\"master_flat_gr7.fits\",\n    plot=True,\n)\n\nscience_flat = flat.apply_flat(\n    clean_sci,\n    master_flat,\n    output_file=\"yj160025bias_subcosmic_clean_flat_corr.fits\",\n)\n\n\nDiagnostic Master Flat Figures\nWhen plot=True, make_master_flat automatically saves &lt;prefix&gt;_master_flat.png to plots/ (default plot_dir=\"plots\"). Inspect the three panels:\n\nTop panel: 1D collapsed halogen lamp profile (navy), smooth polynomial/spline continuum fit (orange), and excluded low-signal wings (grey shading).\nMiddle panel: Fractional fit residuals \\(\\pm 5\\%\\) — confirm the continuum fit tracks the lamp SED smoothly without fitting pixel-to-pixel structure or fringing.\nBottom panel: 2D normalized master flat centered near 1.0 — verify pixel-to-pixel sensitivity and red-end fringing (noticeably stronger in Grism 8) without large-scale continuum gradients.\n\n\nGrism 7 Master FlatGrism 8 Master Flat\n\n\n\n\n\n\n\n\nFigure 1: Grism 7 master halogen flat diagnostic figure (gr7_master_flat.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 2: Grism 8 master halogen flat diagnostic figure (gr8_master_flat.png), showing characteristic red-end fringing.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "1. Bias, Cosmics & Flats"
+    ]
+  },
+  {
+    "objectID": "extraction.html",
+    "href": "extraction.html",
+    "title": "2. Trace & Optimal Extraction",
+    "section": "",
+    "text": "The spectrotools.spectrum_extractor module locates the stellar trace across the 2D CCD, measures the parallel sky background, and performs Horne (1986) optimal extraction on both the science/standard target and its paired arc lamp frame.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "2. Trace & Optimal Extraction"
+    ]
+  },
+  {
+    "objectID": "extraction.html#detector-orientation-convention",
+    "href": "extraction.html#detector-orientation-convention",
+    "title": "2. Trace & Optimal Extraction",
+    "section": "Detector Orientation Convention",
+    "text": "Detector Orientation Convention\nspectrum_extractor assumes dispersion runs along columns (axis 1) and the spatial slit direction runs along rows (axis 0). For standard HFOSC frames where the spectrum runs vertically (dispaxis=1), transpose both the science and arc CCDData.data arrays before calling extract_spectrum:\nfrom astropy.nddata import CCDData\nimport astropy.units as u\nfrom spectrotools import spectrum_extractor as extractor\n\nimage = CCDData.read(\"yj160025bias_subcosmic_clean_flat_corr.fits\", unit=u.adu)\narc_image = CCDData.read(\"yj160028.fits\", unit=u.adu)\n\nif dispaxis == 1:\n    image.data = image.data.T.astype(float)\n    arc_image.data = arc_image.data.T.astype(float)\n\n\n\n\n\n\nNoteAutomatic Grism Tagging When Science Headers Say GRISM='ACTIVE'\n\n\n\nKeep image and arc_image as CCDData objects when passing them to extract_spectrum. Even if the science header records GRISM='ACTIVE', extract_spectrum inspects arc_image.header as a fallback to resolve gr7 / gr8 for non-overwriting diagnostic plot filenames.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "2. Trace & Optimal Extraction"
+    ]
+  },
+  {
+    "objectID": "extraction.html#step-by-step-extraction-methodology",
+    "href": "extraction.html#step-by-step-extraction-methodology",
+    "title": "2. Trace & Optimal Extraction",
+    "section": "Step-by-Step Extraction Methodology",
+    "text": "Step-by-Step Extraction Methodology\n\n1. Spectral Trace Tracking (find_trace)\n\nCollapses the 2D image along the dispersion axis using np.ma.median(image, axis=1) to find the global spatial peak centroid.\nSteps along the dispersion axis (step = max(20, ncol // 20)) and finds the peak row within a ±20 pixel search window around the global center.\nRejects outlier centroids using a 13-point median filter (|y - y_med| &lt; 5 pixels) and fits a polynomial row = trace(column) (default order=3).\n\n\n\n2. Parallel Sky Background Estimation (extract_sky_background)\nFor every dispersion column \\(j\\), sky windows are placed symmetrically on either side of trace(j) outside aperture + sky_gap with width sky_width:\n\\[[c - a - g - w,\\; c - a - g] \\quad \\cup \\quad [c + a + g,\\; c + a + g + w]\\]\nwhere aperture=8 (default, or 10 in the example), sky_gap=15, and sky_width=8. The column sky background sky_per_pixel[j] is the median of the combined sky-window pixels.\n\n\n3. Empirical Spatial Profile & Horne (1986) Optimal Extraction\n\nNoise Variance (estimate_variance): Computes physical variance in \\(\\mathrm{ADU}^2\\) per pixel from the raw (pre-sky-subtracted) counts: \\[\\sigma^2 = \\frac{\\max(D_{\\text{sub}} + S,\\; 0)\\cdot g + \\sigma_{\\text{rn}}^2 + \\text{dark} \\cdot t_{\\text{exp}}}{g^2}\\] with defaults gain=1.8, read_noise=6.3, dark_current=0.0, exptime=1.0.\nSpatial Profile Template (build_spatial_profile): Samples sky-subtracted cross-dispersion slices every sample_step=30 columns where \\(\\mathrm{S/N} \\ge 7.0\\), interpolates each onto a sub-pixel relative grid centered on trace(col), median-combines across dispersion, smooths with a \\(\\sigma = 0.5\\ \\mathrm{pix}\\) Gaussian kernel, and normalizes \\(\\sum P = 1\\) (falling back to a flat boxcar profile if \\(&lt; 3\\) high-S/N slices exist).\nOptimal Flux & Error (optimal_extract): Evaluates the normalized spatial profile \\(P_i\\) at fractional offsets inside the extraction aperture and computes the inverse-variance weighted estimator: \\[F_{\\text{opt}} = \\frac{\\sum_i P_i D_{\\text{sub}, i} / \\sigma_i^2}{\\sum_i P_i^2 / \\sigma_i^2}, \\qquad \\sigma_{F} = \\sqrt{\\frac{1}{\\sum_i P_i^2 / \\sigma_i^2}}\\]\n\n\n\n4. Shared-Footprint Arc Lamp Extraction (IRAF Mode)\nextract_spectrum extracts the 1D arc spectrum from arc_image using optimal_extract with sky_per_pixel=None and precomputed_profile=(profile, relative_grid) from the science star. Extracting the arc through the exact same spatial trace and weights ensures accurate flexure alignment without introducing aperture-shift offsets.\nresult = extractor.extract_spectrum(\n    image,\n    arc_image,\n    aperture=10,\n    gain=1.8,\n    read_noise=6.3,\n    plot=True,\n)\nextractor.plot_extracted_arrays(result)\nextract_spectrum returns a dictionary containing \"flux\", \"error\", \"sky\", \"arc\", \"trace\", plus \"grism\", \"header\", and \"plot_prefix\" metadata.",
+    "crumbs": [
+      "Reduction Pipeline",
+      "2. Trace & Optimal Extraction"
+    ]
+  },
+  {
+    "objectID": "extraction.html#diagnostic-extraction-plots",
+    "href": "extraction.html#diagnostic-extraction-plots",
+    "title": "2. Trace & Optimal Extraction",
+    "section": "Diagnostic Extraction Plots",
+    "text": "Diagnostic Extraction Plots\n\nTrace Map (*_trace_map.png)\nOverlays the sampled peaks (+), accepted centroids (green circles), median-filter rejected centroids (pink x), and the cubic polynomial trace fit (cyan) directly on the 2D frame.\n\nGrism 7 Trace MapGrism 8 Trace Map\n\n\n\n\n\n\n\n\nFigure 1: Grism 7 spectral trace map (gr7_trace_map.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 2: Grism 8 spectral trace map (gr8_trace_map.png).\n\n\n\n\n\n\n\n\nSpatial Light Profile (*_spatial_profile.png)\nVerifies that the science extraction aperture (±aperture) encloses the stellar wings cleanly while the orange sky windows sample clean, source-free sky background.\n\nGrism 7 Spatial ProfileGrism 8 Spatial Profile\n\n\n\n\n\n\n\n\nFigure 3: Grism 7 cross-dispersion spatial profile and sky windows (gr7_spatial_profile.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 4: Grism 8 cross-dispersion spatial profile and sky windows (gr8_spatial_profile.png).\n\n\n\n\n\n\n\n\nExtracted 1D Arrays (*_extracted_spectrum.png)\nFour-panel overview of the extracted science flux, sky background, propagated \\(1\\sigma\\) error spectrum, and extracted arc lamp spectrum versus pixel coordinate.\n\nGrism 7 Extracted ArraysGrism 8 Extracted Arrays\n\n\n\n\n\n\n\n\nFigure 5: Grism 7 extracted science flux, sky, error, and FeAr arc arrays (gr7_extracted_spectrum.png).\n\n\n\n\n\n\n\n\n\n\n\nFigure 6: Grism 8 extracted science flux, sky, error, and FeNe arc arrays (gr8_extracted_spectrum.png).",
+    "crumbs": [
+      "Reduction Pipeline",
+      "2. Trace & Optimal Extraction"
+    ]
+  },
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "SpectroTools v2.0.0",
+    "section": "",
+    "text": "SpectroTools is a transparent, reproducible Python reduction and calibration toolkit designed for low-resolution long-slit spectroscopic observations obtained with the Himalayan Faint Object Spectrograph and Camera (HFOSC) on the 2.0 m Himalayan Chandra Telescope (HCT), IAO Hanle.\nVersion 2.0.0 expands the v1.0 extraction and arc-calibration pipeline with optional halogen flat-fielding, IAO Hanle atmospheric extinction, resolution-degraded CALSPEC instrument response modeling, photometric flux calibration (Bessell, Gaia, and ZTF), live reduction logging (report.txt), and grism-tagged diagnostic PNG plots.",
+    "crumbs": [
+      "Overview & Quickstart"
+    ]
+  },
+  {
+    "objectID": "index.html#pipeline-architecture",
+    "href": "index.html#pipeline-architecture",
+    "title": "SpectroTools v2.0.0",
+    "section": "Pipeline Architecture",
+    "text": "Pipeline Architecture\nEvery step preserves FITS header provenance and passes either in-memory Python objects (CCDData / dictionaries) or standard FITS products cleanly to the next stage:\n\n\n\n\n\n\nflowchart TD\n    A[Raw Science, Standard, Bias, Flat & Arc FITS] --&gt; B[Master Bias & Bias Subtraction&lt;br/&gt;bias.py]\n    B --&gt; C[LA-Cosmic Ray Rejection&lt;br/&gt;cosmic.py]\n    C --&gt; D[Optional Halogen Flat-Fielding&lt;br/&gt;flat.py]\n    D --&gt; E[Spectral Trace & Horne 1986 Optimal Extraction&lt;br/&gt;spectrum_extractor.py]\n    E --&gt; F[Grism 7 FeAr / Grism 8 FeNe Wavelength Calibration&lt;br/&gt;wavelength_calibrator.py]\n    F --&gt; G[1D Wavelength-Calibrated FITS&lt;br/&gt;output_saver.py]\n    G --&gt; H[Atmospheric Extinction & CALSPEC Response&lt;br/&gt;flux_calibrator.py]\n    H --&gt; I[Photometric Flux Calibration or Relative Counts/s&lt;br/&gt;flux_calibrator.py]\n    I --&gt; J[Final 1D FITS + report.txt + Grism-Tagged PNGs&lt;br/&gt;report_logger.py]",
+    "crumbs": [
+      "Overview & Quickstart"
+    ]
+  },
+  {
+    "objectID": "index.html#installation",
+    "href": "index.html#installation",
+    "title": "SpectroTools v2.0.0",
+    "section": "Installation",
+    "text": "Installation\nClone the repository from GitHub and install spectrotools in editable mode so bundled calibration/ arc solutions and calspec/ standard-star references resolve automatically:\ngit clone https://github.com/MeArpanGhosh/spectrotools.git\ncd spectrotools\npip install -e .\nCore runtime dependencies (pyproject.toml): numpy&gt;=1.23, scipy&gt;=1.10, matplotlib&gt;=3.7, astropy&gt;=5.3, ccdproc&gt;=2.4, and astroscrappy&gt;=1.1. For running the example notebook interactively, also install jupyter.",
+    "crumbs": [
+      "Overview & Quickstart"
+    ]
+  },
+  {
+    "objectID": "index.html#quickstart",
+    "href": "index.html#quickstart",
+    "title": "SpectroTools v2.0.0",
+    "section": "Quickstart",
+    "text": "Quickstart\nfrom astropy.nddata import CCDData\nimport astropy.units as u\nfrom spectrotools import (\n    bias, cosmic, flat, spectrum_extractor as extractor,\n    wavelength_calibrator as calibrator, flux_calibrator as fc,\n    output_saver, report_logger as rlog,\n)\n\n# 0. Start mirroring stdout to report.txt\nrlog.start_report(\"report.txt\", overwrite=True, title=\"HFOSC Reduction Report\")\n\n# 1. Bias, cosmic-ray removal, and optional halogen flat-fielding\nmaster_bias = bias.make_master_bias([\"bias1.fits\", \"bias2.fits\", \"bias3.fits\"])\nsci_bias_sub = bias.subtract_bias(\"science.fits\", master_bias)\nsci_clean = cosmic.remove_cosmics(sci_bias_sub, \"sciencebias_sub.fits\")\n\nmaster_flat = flat.make_master_flat([\"flat1.fits\", \"flat2.fits\", \"flat3.fits\"], master_bias=master_bias, plot=True)\nsci_flat = flat.apply_flat(sci_clean, master_flat, output_file=\"science_flat_corr.fits\")\n\n# 2. Transpose if dispersion runs vertically (dispaxis=1) and extract 1D spectra\narc_ccd = CCDData.read(\"arc.fits\", unit=u.adu)\nsci_flat.data = sci_flat.data.T.astype(float)\narc_ccd.data = arc_ccd.data.T.astype(float)\n\nextracted = extractor.extract_spectrum(sci_flat, arc_ccd, aperture=10)\nextractor.plot_extracted_arrays(extracted)\n\n# 3. Wavelength calibration (built-in Grism 7 FeAr or Grism 8 FeNe) and save\nwavecal = calibrator.run_wavelength_calibration(extracted, grism=7, plot=True)\noutput_saver.save_calibrated_spectrum(wavecal, \"science.fits\")\n\n# 4. Extinction, instrument response, and photometric flux calibration\nresp = fc.build_instrument_response(\"std_wavecalibrated.fits\", plot=True)\nrespc = fc.apply_response_correction(\"science_wavecalibrated.fits\", resp, plot=True)\nfinal = fc.finalize_flux_calibration(respc, photometry={\"V\": (13.70, 0.02), \"R\": (12.15, 0.02)}, plot=True)\nfc.save_flux_calibrated_spectrum(final, \"science_fluxcal.fits\")\n\nrlog.stop_report()",
+    "crumbs": [
+      "Overview & Quickstart"
+    ]
+  },
+  {
+    "objectID": "index.html#showcase-output-final-flux-calibrated-spectra",
+    "href": "index.html#showcase-output-final-flux-calibrated-spectra",
+    "title": "SpectroTools v2.0.0",
+    "section": "Showcase Output: Final Flux-Calibrated Spectra",
+    "text": "Showcase Output: Final Flux-Calibrated Spectra\nRunning the full v2.0.0 pipeline on the example dataset (GI_Tau calibrated against Feige 34) produces non-overwriting diagnostic PNGs for both Grism 7 and Grism 8 alongside report.txt:\n\nGrism 7 (Blue / Optical)Grism 8 (Red / NIR)\n\n\n\n\n\n\n\n\nFigure 1: Final flux-calibrated Grism 7 spectrum of GI Tau scaled to photometry.\n\n\n\n\n\n\n\n\n\n\n\nFigure 2: Final flux-calibrated Grism 8 spectrum of GI Tau scaled to photometry.",
+    "crumbs": [
+      "Overview & Quickstart"
+    ]
+  },
+  {
+    "objectID": "index.html#handbook-contents",
+    "href": "index.html#handbook-contents",
+    "title": "SpectroTools v2.0.0",
+    "section": "Handbook Contents",
+    "text": "Handbook Contents\n\n\n\nChapter\nScope\n\n\n\n\n1. Bias, Cosmics & Flats\nMaster bias, LA-Cosmic defaults, and optional halogen flat-field normalization\n\n\n2. Trace & Optimal Extraction\nTrace tracking, sky windows, Horne (1986) extraction, and shared-footprint arcs\n\n\n3. Wavelength Calibration\nBuilt-in Grism 7/8 arc templates, cross-correlation flexure, and dispersion checks\n\n\n4. Extinction & Flux Calibration\nIAO Hanle extinction, airmass estimation, CALSPEC response, and Vega/AB photometry\n\n\nFITS Products, Logging & Plots\nBinary table schema, provenance headers, report.txt logging, and plot naming\n\n\nEnd-to-End Walkthrough\nComplete multi-grism tutorial matching Example/example-notebook-v2.ipynb\n\n\nAPI Reference\nFull parameter and return summary for all 8 modules in spectrotools.__all__",
+    "crumbs": [
+      "Overview & Quickstart"
+    ]
+  },
+  {
+    "objectID": "outputs.html",
+    "href": "outputs.html",
+    "title": "Data Products, Logging & Diagnostic Plots",
+    "section": "",
+    "text": "SpectroTools writes 1D spectra as Multi-Extension FITS (MEF) files where HDU 0 (PrimaryHDU) carries the preserved and updated observation metadata (with NAXIS3/NAXIS4/BZERO/BSCALE cleaned) and HDU 1 (BinTableHDU, named SPECTRUM) holds the 1D spectrum table.\n\n\n\n\n\n\n\n\n\nColumn\nFormat (output_saver / flux_calibrator)\nUnits\nDescription\n\n\n\n\nWAVELENGTH\nE (float32) / D (float64)\nAngstrom\nFlexure-corrected wavelength grid\n\n\nFLUX\nE / D\nCounts, relative counts/s, or 1e-15 erg/(cm2 s Angstrom)\nTarget spectrum\n\n\nFLUX_ERROR\nE / D\nSame as FLUX\nPropagated \\(1\\sigma\\) uncertainty\n\n\nSKY\nE / D\nSame as FLUX\nParallel-window sky spectrum\n\n\nINST_RESP\nD (fluxcal / respc outputs)\nresponse\nFitted instrument response evaluated on WAVELENGTH\n\n\nQUALITY\nI (int16) (fluxcal / respc outputs)\n—\n0 = good, 1 = NaN / uncalibrated\n\n\n\n\n\n\n\n\n\nTip\n\n\n\noutput_saver.save_calibrated_spectrum writes the 4-column *_wavecalibrated.fits file (WAVELENGTH, FLUX, FLUX_ERROR, SKY), while flux_calibrator.save_flux_calibrated_spectrum writes the full 6-column *_fluxcal.fits or *_respc.fits product including INST_RESP and QUALITY.\n\n\n\n\n\n\n\n\n\n\n\n\nKeyword\nWritten By\nDescription\n\n\n\n\nNBIAS, COMBINE\nbias.py\nNumber of bias frames and combination method (MEDIAN)\n\n\nNCRPIX\ncosmic.py\nNumber of cosmic-ray pixels detected by LA-Cosmic\n\n\nFLTMETH, FLTILUM, FLTBAD\nflat.py\nMaster flat continuum fit method, illumination flag, and clamped pixel %\n\n\nFLATCOR\nflat.py\nT when response-normalized flat-fielding has been applied\n\n\nDATE-RED\noutput_saver.py\nUTC timestamp of 1D wavelength-calibrated reduction\n\n\nCALMODE\nflux_calibrator.py\nABSOLUTE (photometry-scaled) or RELATIVE (shape-corrected counts/s)\n\n\nAIRMUSED\nflux_calibrator.py\nAirmass value used for IAO extinction correction\n\n\nAMSOURCE\nflux_calibrator.py\nOrigin of airmass (HEADER, ESTIMATED, or USER)\n\n\nPHOTBAND\nflux_calibrator.py\nComma-separated photometric filter(s) used for scaling\n\n\nPHOTMAGS\nflux_calibrator.py\nComma-separated magnitudes used for scaling\n\n\nPHOTSCAL\nflux_calibrator.py\nApplied scaling model (constant or linear)\n\n\nPHOTERR\nflux_calibrator.py\nFractional photometric zero-point uncertainty (constant mode)\n\n\nREDUCEBY, DATE-FCL\nflux_calibrator.py\nReduction author tag and UTC creation timestamp",
+    "crumbs": [
+      "Outputs & Reference",
+      "FITS Products, Logging & Plots"
+    ]
+  },
+  {
+    "objectID": "outputs.html#fits-binary-table-output-schema",
+    "href": "outputs.html#fits-binary-table-output-schema",
+    "title": "Data Products, Logging & Diagnostic Plots",
+    "section": "",
+    "text": "SpectroTools writes 1D spectra as Multi-Extension FITS (MEF) files where HDU 0 (PrimaryHDU) carries the preserved and updated observation metadata (with NAXIS3/NAXIS4/BZERO/BSCALE cleaned) and HDU 1 (BinTableHDU, named SPECTRUM) holds the 1D spectrum table.\n\n\n\n\n\n\n\n\n\nColumn\nFormat (output_saver / flux_calibrator)\nUnits\nDescription\n\n\n\n\nWAVELENGTH\nE (float32) / D (float64)\nAngstrom\nFlexure-corrected wavelength grid\n\n\nFLUX\nE / D\nCounts, relative counts/s, or 1e-15 erg/(cm2 s Angstrom)\nTarget spectrum\n\n\nFLUX_ERROR\nE / D\nSame as FLUX\nPropagated \\(1\\sigma\\) uncertainty\n\n\nSKY\nE / D\nSame as FLUX\nParallel-window sky spectrum\n\n\nINST_RESP\nD (fluxcal / respc outputs)\nresponse\nFitted instrument response evaluated on WAVELENGTH\n\n\nQUALITY\nI (int16) (fluxcal / respc outputs)\n—\n0 = good, 1 = NaN / uncalibrated\n\n\n\n\n\n\n\n\n\nTip\n\n\n\noutput_saver.save_calibrated_spectrum writes the 4-column *_wavecalibrated.fits file (WAVELENGTH, FLUX, FLUX_ERROR, SKY), while flux_calibrator.save_flux_calibrated_spectrum writes the full 6-column *_fluxcal.fits or *_respc.fits product including INST_RESP and QUALITY.\n\n\n\n\n\n\n\n\n\n\n\n\nKeyword\nWritten By\nDescription\n\n\n\n\nNBIAS, COMBINE\nbias.py\nNumber of bias frames and combination method (MEDIAN)\n\n\nNCRPIX\ncosmic.py\nNumber of cosmic-ray pixels detected by LA-Cosmic\n\n\nFLTMETH, FLTILUM, FLTBAD\nflat.py\nMaster flat continuum fit method, illumination flag, and clamped pixel %\n\n\nFLATCOR\nflat.py\nT when response-normalized flat-fielding has been applied\n\n\nDATE-RED\noutput_saver.py\nUTC timestamp of 1D wavelength-calibrated reduction\n\n\nCALMODE\nflux_calibrator.py\nABSOLUTE (photometry-scaled) or RELATIVE (shape-corrected counts/s)\n\n\nAIRMUSED\nflux_calibrator.py\nAirmass value used for IAO extinction correction\n\n\nAMSOURCE\nflux_calibrator.py\nOrigin of airmass (HEADER, ESTIMATED, or USER)\n\n\nPHOTBAND\nflux_calibrator.py\nComma-separated photometric filter(s) used for scaling\n\n\nPHOTMAGS\nflux_calibrator.py\nComma-separated magnitudes used for scaling\n\n\nPHOTSCAL\nflux_calibrator.py\nApplied scaling model (constant or linear)\n\n\nPHOTERR\nflux_calibrator.py\nFractional photometric zero-point uncertainty (constant mode)\n\n\nREDUCEBY, DATE-FCL\nflux_calibrator.py\nReduction author tag and UTC creation timestamp",
+    "crumbs": [
+      "Outputs & Reference",
+      "FITS Products, Logging & Plots"
+    ]
+  },
+  {
+    "objectID": "outputs.html#live-reduction-logging-report_logger.py",
+    "href": "outputs.html#live-reduction-logging-report_logger.py",
+    "title": "Data Products, Logging & Diagnostic Plots",
+    "section": "Live Reduction Logging (report_logger.py)",
+    "text": "Live Reduction Logging (report_logger.py)\nspectrotools.report_logger mirrors sys.stdout to disk (report.txt) in real time while preserving normal terminal and Jupyter Notebook cell output.\n\nNotebook Session API (start_report / stop_report)\nIdeal for multi-cell notebooks where each reduction step runs in its own cell:\nfrom spectrotools import report_logger as rlog\n\nrlog.start_report(\"report.txt\", overwrite=True, title=\"HFOSC Reduction Report\")\n# ... run bias, cosmic, flat, extraction, wavelength, and flux calibration ...\nrlog.stop_report()\nstop_report() is also registered with atexit, ensuring the log buffer flushes and closes cleanly when Python exits.\n\n\nScript Context Manager (log_report)\nIdeal for standalone reduction scripts:\nfrom spectrotools import report_logger as rlog\n\nwith rlog.log_report(\"report.txt\", mode=\"w\", title=\"Nightly HFOSC Run\"):\n    ...",
+    "crumbs": [
+      "Outputs & Reference",
+      "FITS Products, Logging & Plots"
+    ]
+  },
+  {
+    "objectID": "outputs.html#non-overwriting-diagnostic-png-plots",
+    "href": "outputs.html#non-overwriting-diagnostic-png-plots",
+    "title": "Data Products, Logging & Diagnostic Plots",
+    "section": "Non-Overwriting Diagnostic PNG Plots",
+    "text": "Non-Overwriting Diagnostic PNG Plots\nWhenever plot=True (the default for extraction, wavelength, and flux steps, and configurable on flat.make_master_flat), SpectroTools saves figures automatically at 150 dpi (bbox_inches=\"tight\") to plot_dir=\"plots\" using resolve_plot_prefix and save_diagnostic_plot.\n\nHow Filename Tagging Prevents Overwrites\n\nExplicit plot_prefix: If provided (e.g., plot_prefix=\"std_gr7\"), filenames begin with &lt;plot_prefix&gt;_.\nExplicit grism argument: Formats as gr7_ or gr8_.\nHeader GRISM keyword: Automatically parses 4 Grism 7 \\(\\to\\) gr7_ and 3 Grism 8 \\(\\to\\) gr8_ (in extract_spectrum, falls back to the paired arc header if the science header says GRISM='ACTIVE').\nTarget OBJECT fallback: If neither grism nor GRISM is available, uses a sanitized OBJECT header tag.\n\nPassing plot_dir=None displays figures interactively without saving PNGs to disk.\n\n\nStandard Plot Inventory\n\n\n\n\n\n\n\n\n\nModule\nFunction\nGrism 7 Output\nGrism 8 Output\n\n\n\n\nflat.py\nmake_master_flat\nplots/gr7_master_flat.png\nplots/gr8_master_flat.png\n\n\nspectrum_extractor.py\nfind_trace\nplots/gr7_trace_map.png\nplots/gr8_trace_map.png\n\n\nspectrum_extractor.py\nplot_spatial_profile\nplots/gr7_spatial_profile.png\nplots/gr8_spatial_profile.png\n\n\nspectrum_extractor.py\nplot_extracted_arrays\nplots/gr7_extracted_spectrum.png\nplots/gr8_extracted_spectrum.png\n\n\nwavelength_calibrator.py\ncalculate_nightly_shift\nplots/gr7_arc_xcorr.png\nplots/gr8_arc_xcorr.png\n\n\nwavelength_calibrator.py\nrun_wavelength_calibration\nplots/gr7_wavecal_spectrum.png\nplots/gr8_wavecal_spectrum.png\n\n\nflux_calibrator.py\nbuild_instrument_response\nplots/gr7_instrument_response.png\nplots/gr8_instrument_response.png\n\n\nflux_calibrator.py\napply_response_correction\nplots/gr7_response_corrected.png\nplots/gr8_response_corrected.png\n\n\nflux_calibrator.py\ncalibrate_flux_with_photometry\nplots/gr7_flux_calibrated.png\nplots/gr8_flux_calibrated.png",
+    "crumbs": [
+      "Outputs & Reference",
+      "FITS Products, Logging & Plots"
+    ]
+  }
+]
