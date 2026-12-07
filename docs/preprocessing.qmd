@@ -71,6 +71,23 @@ clean_sci = cosmic.remove_cosmics(sci_ccd, "yj160025bias_sub.fits")
 
 HFOSC halogen flat frames have a strong spectral lamp continuum along the dispersion axis (columns, axis 1) and a gentle illumination gradient along the slit (rows, axis 0). Removing both leaves only the pixel-to-pixel quantum-efficiency variations and red-end CCD fringing.
 
+::: {.callout-important}
+### Optional Step — and Strictly Ordered After Cosmic-Ray Rejection
+Halogen flat-fielding in `SpectroTools` is **completely optional** and **must always follow LA-Cosmic** (`Bias → Cosmic → Flat → Extraction`):
+
+- **Clean no-op skip:** When `flat_files` is `None` or empty (`[]`), `flat.make_master_flat()` returns `None`, and `flat.apply_flat(image, master_flat=None)` returns `image` unchanged—so you can skip flat-fielding without modifying any downstream code.
+- **Protects LA-Cosmic's detector noise model:** `astroscrappy.detect_cosmics` models pixel variance from raw, bias-subtracted ADU counts using physical gain ($1.8\ \mathrm{e}^-/\mathrm{ADU}$) and read noise ($6.3\ \mathrm{e}^-$). Dividing by a flat field *before* cosmic-ray rejection distorts local pixel variance and can degrade Laplacian edge detection.
+- **Preserves Horne's (1986) optimal extraction statistics:** Because the normalized master flat is centered around $1.0$, dividing *after* cosmic-ray rejection preserves the physical ADU count scale needed for accurate variance weighting in `spectrum_extractor.py`.
+:::
+
+### Why Flat-Fielding Is Optional, Ordered After Cosmics, and Response-Normalized
+
+- **Why it is optional:** Spectroscopic observers do not always acquire or apply halogen lamp flats—for example, when calibration lamps are unavailable, when red-end CCD fringing is negligible (e.g., blue-optical Grism 7 observations), or when spectrophotometric standard-star response calibration alone sufficiently corrects smooth throughput variations. To support both workflows transparently, `flat.make_master_flat()` returns `None` whenever `flat_files` is `None` or empty, and `flat.apply_flat()` acts as a clean no-op whenever `master_flat=None`, passing the cosmic-cleaned `CCDData` frame unchanged to extraction.
+- **Why it MUST come *after* cosmic-ray rejection (`Bias → Cosmic → Flat → Extraction`):**
+  - `astroscrappy.detect_cosmics` (called in `cosmic.py`) detects cosmic rays using a 2D Laplacian edge filter normalized by a detector noise model built from **raw, bias-subtracted ADU counts**, physical detector gain ($1.8\ \mathrm{e}^-/\mathrm{ADU}$), and read noise ($6.3\ \mathrm{e}^-$). Dividing a frame by a flat field *before* cosmic-ray rejection scales pixel counts unevenly across fringing peaks, vignetted edges, and sensitivity dips, distorting the local Poisson shot-noise variance relative to read noise and degrading Laplacian edge detection.
+  - Applying `flat.apply_flat()` *after* `cosmic.remove_cosmics()` keeps LA-Cosmic's noise model exact. Because `make_master_flat()` produces a dimensionless master flat tightly centered around $1.0$ (with outliers and low-signal edges clamped to $1.0$), dividing afterward preserves the ADU count scale, ensuring Horne's (1986) variance model in `spectrum_extractor.py` remains accurate.
+- **Why halogen flats must be response-normalized rather than divided raw:** Raw HFOSC halogen exposures carry the strong blackbody spectral energy distribution (SED) of the internal quartz-halogen lamp multiplied by the grism efficiency curve along dispersion, plus a gentle illumination gradient along the slit. Dividing a science frame by a raw (or merely scalar-scaled) flat would imprint the lamp's blackbody shape onto the extracted target spectrum and introduce an artificial spatial tilt across sky windows. `make_master_flat()` therefore divides out the smooth 1D lamp+grism continuum (`_fit_dispersion_profile`) and, by default, the 1D slit illumination gradient (`normalize_illumination=True`), isolating only true pixel-to-pixel quantum-efficiency variations and red-end fringing.
+
 ### Building a Normalized Master Flat
 
 `flat.make_master_flat(...)` builds a dimensionless 2D master flat through these steps:

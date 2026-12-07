@@ -30,32 +30,57 @@ Keep `image` and `arc_image` as `CCDData` objects when passing them to `extract_
 
 ## Step-by-Step Extraction Methodology
 
-### 1. Spectral Trace Tracking (`find_trace`)
+### 1. Spectral Trace Detection & Polynomial Fitting (`find_trace`)
 
-- Collapses the 2D image along the dispersion axis using `np.ma.median(image, axis=1)` to find the global spatial peak centroid.
-- Steps along the dispersion axis (`step = max(20, ncol // 20)`) and finds the peak row within a `±20` pixel search window around the global center.
-- Rejects outlier centroids using a 13-point median filter (`|y - y_med| < 5` pixels) and fits a polynomial `row = trace(column)` (default `order=3`).
+1. **Global target localization:** `find_trace` collapses the 2D dispersion image along the dispersion axis (`axis=1`) using `np.ma.median(image, axis=1)` to construct a 1D cross-dispersion spatial profile and locates its global peak row (`global_center = np.argmax(profile)`). Collapsing via the median across dispersion columns suppresses residual cosmic rays, detector defects, and monochromatic night-sky emission lines while cleanly isolating the persistent stellar continuum.
+2. **Column-wise centroid sampling:** Stepping across the dispersion axis at intervals of `step = max(20, ncol // 20)` columns, the routine inspects a bounded spatial slice within `±search_window` (`20` pixels) around `global_center` (clipped to detector bounds) and records the local peak row at each sampled column. Restricting the search window prevents nearby field stars or detector-edge artifacts from hijacking the trace.
+3. **Outlier rejection & polynomial curvature fit:** Because throughput falls toward the blue/red edges of a grism—where sky residuals or low S/N can pull individual column maxima off the continuum—`find_trace` smooths the sampled peak coordinates with a 13-point 1D median filter (`scipy.ndimage.median_filter(..., size=13)`) and rejects outliers deviating by $\ge 5\ \mathrm{pixels}$ (`|y - y_med| < 5`). Using the surviving centroids (requiring at least `order + 1` points), it fits a smooth polynomial trace (`np.polyfit` / `np.poly1d`, default `order=3`, cubic):
+   $$y_{\text{trace}}(\lambda) = \sum_{k=0}^{\text{order}} c_k\, \lambda^k$$
+   which models optical camera curvature, grism tilt, and sub-pixel drift across the full detector.
 
 ### 2. Parallel Sky Background Estimation (`extract_sky_background`)
 
-For every dispersion column $j$, sky windows are placed symmetrically on either side of `trace(j)` outside `aperture + sky_gap` with width `sky_width`:
+1. **Parallel flanking sky windows:** For every dispersion column $\lambda$, `extract_sky_background` places two parallel background windows of width $w$ (`sky_width=8` px) symmetrically above and below the fitted trace center $c(\lambda) = y_{\text{trace}}(\lambda)$, separated from the science aperture (`±aperture`, $a$; default `8` px, or `10` px in the example) by a buffer gap $g$ (`sky_gap=15` px):
+   $$[c(\lambda) - a - g - w,\; c(\lambda) - a - g] \quad \cup \quad [c(\lambda) + a + g,\; c(\lambda) + a + g + w]$$
+   The buffer gap ensures extended PSF seeing wings of the science target do not contaminate the measured sky level.
+2. **Outlier-resistant column-wise sampling:** At each dispersion column $\lambda$, the routine gathers all pixels from both flanking windows and takes their **median** to measure the per-pixel background $S_\lambda$ (`sky_per_pixel[col]`). Taking the column-by-column median naturally rejects residual cosmic-ray spikes, hot pixels, or faint serendipitous background stars along the slit while accurately tracking both the smooth night-sky continuum and bright monochromatic airglow lines (e.g., $[\mathrm{O\,I}]$ and OH bands) at the exact wavelength of column $\lambda$.
+3. **Clean pre-extraction subtraction:** Prior to profile construction and optimal extraction, `optimal_extract` subtracts $S_\lambda$ across every row in column $\lambda$:
+   $$D_{\text{sub}}(x, \lambda) = D(x, \lambda) - S_\lambda$$
+   while preserving $S_\lambda$ both for Poisson sky-noise accounting in the variance model and as the exported 1D sky spectrum (`SKY`).
 
-$$[c - a - g - w,\; c - a - g] \quad \cup \quad [c + a + g,\; c + a + g + w]$$
+### 3. Horne (1986) Optimal Extraction (`build_spatial_profile`, `estimate_variance`, `optimal_extract`)
 
-where `aperture=8` (default, or `10` in the example), `sky_gap=15`, and `sky_width=8`. The column sky background `sky_per_pixel[j]` is the median of the combined sky-window pixels.
+Rather than simply summing pixels inside a rectangular boxcar aperture—which assigns equal weight to bright PSF core pixels and noisy outer-wing pixels—`spectrum_extractor` implements **Horne (1986)** optimal extraction across four tightly coupled stages:
 
-### 3. Empirical Spatial Profile & Horne (1986) Optimal Extraction
+1. **Pixel-Level Variance Model ($V_{x,\lambda}$, `estimate_variance`):** Because photon shot noise originates from *all* detected photons (source plus sky prior to sky subtraction), `estimate_variance` reconstructs the non-negative total counts $\max(D_{\text{sub}}(x,\lambda) + S_\lambda,\; 0)$ and computes the physical variance in $\mathrm{ADU}^2$ from detector gain $g$ (`1.8` $\mathrm{e}^-/\mathrm{ADU}$), read noise $\sigma_{\text{rn}}$ (`6.3` $\mathrm{e}^-$), dark current (`0.0`), and exposure time (`1.0`):
 
-1. **Noise Variance (`estimate_variance`):** Computes physical variance in $\mathrm{ADU}^2$ per pixel from the raw (pre-sky-subtracted) counts:
-   $$\sigma^2 = \frac{\max(D_{\text{sub}} + S,\; 0)\cdot g + \sigma_{\text{rn}}^2 + \text{dark} \cdot t_{\text{exp}}}{g^2}$$
-   with defaults `gain=1.8`, `read_noise=6.3`, `dark_current=0.0`, `exptime=1.0`.
-2. **Spatial Profile Template (`build_spatial_profile`):** Samples sky-subtracted cross-dispersion slices every `sample_step=30` columns where $\mathrm{S/N} \ge 7.0$, interpolates each onto a sub-pixel relative grid centered on `trace(col)`, median-combines across dispersion, smooths with a $\sigma = 0.5\ \mathrm{pix}$ Gaussian kernel, and normalizes $\sum P = 1$ (falling back to a flat boxcar profile if $< 3$ high-S/N slices exist).
-3. **Optimal Flux & Error (`optimal_extract`):** Evaluates the normalized spatial profile $P_i$ at fractional offsets inside the extraction aperture and computes the inverse-variance weighted estimator:
-   $$F_{\text{opt}} = \frac{\sum_i P_i D_{\text{sub}, i} / \sigma_i^2}{\sum_i P_i^2 / \sigma_i^2}, \qquad \sigma_{F} = \sqrt{\frac{1}{\sum_i P_i^2 / \sigma_i^2}}$$
+   $$V_{x,\lambda} = \frac{\max\!\left(D_{\text{sub}}(x,\lambda) + S_\lambda,\; 0\right) \cdot g + \sigma_{\text{rn}}^2 + \text{dark} \cdot t_{\text{exp}}}{g^2}$$
+
+   *(Because optional flat-fielding uses a master flat normalized around $1.0$, the ADU count scale entering $g$ and $\sigma_{\text{rn}}$ remains physically valid.)*
+
+2. **Empirical Normalized Spatial Profile ($P_{x,\lambda}$, `build_spatial_profile`):** To capture the true HFOSC cross-dispersion PSF without assuming an idealized Gaussian shape, `build_spatial_profile` constructs an empirical template directly from the sky-subtracted 2D image:
+   - Samples cross-dispersion cuts within $\pm \text{aperture}$ every `sample_step=30` dispersion columns and keeps only high-signal slices with integrated $\mathrm{S/N} = \sum_x D_{\text{sub}}(x,\lambda) / \sqrt{\sum_x V_{x,\lambda}} \ge 7.0$.
+   - Clips negative noise fluctuations (`max(data_slice, 0)`), interpolates each slice onto a common sub-pixel offset grid (`relative_grid = [-aperture, ..., +aperture]`) relative to the continuous trace center $x - y_{\text{trace}}(\lambda)$, and normalizes each slice to unit sum.
+   - Takes the pixel-wise median across all surviving slices (rejecting any local column artifacts), applies light Gaussian smoothing ($\sigma = 0.5\ \mathrm{px}$), and renormalizes to unit integral (falling back to a flat boxcar template if $< 3$ high-S/N slices exist).
+   - During extraction at each dispersion column $\lambda$, `optimal_extract` evaluates this master profile at exact sub-pixel offsets $x - y_{\text{trace}}(\lambda)$ inside the extraction aperture (`[floor(center - aperture), ceil(center + aperture + 1)]`) and normalizes across the aperture so $\sum_{x \in \text{ap}} P_{x,\lambda} = 1$.
+
+3. **Inverse-Variance Weighted Flux Extraction (`optimal_extract`):** For each dispersion column $\lambda$, the minimum-variance unbiased flux estimator $F_{\text{opt}}(\lambda)$ weights every spatial pixel by $P_{x,\lambda} / V_{x,\lambda}$:
+
+   $$F_{\text{opt}}(\lambda) = \frac{\displaystyle\sum_{x \in \text{ap}} \frac{P_{x,\lambda}\, D_{\text{sub}}(x,\lambda)}{V_{x,\lambda}}}{\displaystyle\sum_{x \in \text{ap}} \frac{P_{x,\lambda}^2}{V_{x,\lambda}}}$$
+
+   Pixels near the PSF core (large $P_{x,\lambda}$) dominate the sum, while noisy outer-wing pixels ($P_{x,\lambda} \to 0$, sky/read-noise dominated $V_{x,\lambda}$) are smoothly down-weighted. Because $\sum_x P_{x,\lambda} = 1$, $F_{\text{opt}}(\lambda)$ recovers the total flux without aperture truncation bias relative to the spatial template while maximizing $\mathrm{S/N}$—especially critical for faint science targets in the sky- or read-noise-limited regime.
+
+4. **Formal Uncertainty & Sky Propagation (`FLUX_ERROR` and `SKY`):** The formal $1\sigma$ analytical extraction uncertainty at every dispersion column $\lambda$ follows directly from the inverse-variance weights:
+
+   $$\sigma_F(\lambda) = \sqrt{\frac{1}{\displaystyle\sum_{x \in \text{ap}} \frac{P_{x,\lambda}^2}{V_{x,\lambda}}}}$$
+
+   `extract_spectrum` returns `"flux"` ($F_{\text{opt}}$), `"error"` ($\sigma_F$, propagated downstream as `FLUX_ERROR`), and `"sky"` ($S_\lambda$, saved downstream as `SKY`) on matched dispersion pixel grids.
 
 ### 4. Shared-Footprint Arc Lamp Extraction (IRAF Mode)
 
-`extract_spectrum` extracts the 1D arc spectrum from `arc_image` using `optimal_extract` with `sky_per_pixel=None` and `precomputed_profile=(profile, relative_grid)` from the science star. Extracting the arc through the exact same spatial trace and weights ensures accurate flexure alignment without introducing aperture-shift offsets.
+Unlike a point-source target, a calibration arc frame (**FeAr** for Grism 7; **FeNe** for Grism 8) uniformly illuminates the entire slit length. However, optical spectrograph distortion, camera tilt, and slight misalignment between the slit and CCD pixel columns cause monochromatic arc emission lines to tilt or curve along the spatial axis—meaning the apparent pixel column of an emission line varies across detector rows.
+
+To ensure exact wavelength alignment, `extract_spectrum` extracts the 1D arc spectrum from `arc_image` via `optimal_extract` using the **exact same spatial trace footprint and empirical weights** as the science target (`trace`, `aperture`, `precomputed_profile=(profile, relative_grid)`), with `sky_per_pixel=None` (no sky subtraction needed for arc frames). Tracing and weighting the arc through the science star's exact detector footprint ensures the extracted 1D arc reflects the true slit tilt and optical distortion at the target's exact position on the detector.
 
 ```python
 result = extractor.extract_spectrum(
