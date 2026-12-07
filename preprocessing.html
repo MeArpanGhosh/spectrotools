@@ -455,6 +455,7 @@ window.Quarto = {
   <li><a href="#cosmic-ray-rejection-cosmic.py" id="toc-cosmic-ray-rejection-cosmic.py" class="nav-link" data-scroll-target="#cosmic-ray-rejection-cosmic.py">Cosmic-Ray Rejection (<code>cosmic.py</code>)</a></li>
   <li><a href="#optional-halogen-flat-fielding-flat.py" id="toc-optional-halogen-flat-fielding-flat.py" class="nav-link" data-scroll-target="#optional-halogen-flat-fielding-flat.py">Optional Halogen Flat-Fielding (<code>flat.py</code>)</a>
   <ul class="collapse">
+  <li><a href="#why-flat-fielding-is-optional-ordered-after-cosmics-and-response-normalized" id="toc-why-flat-fielding-is-optional-ordered-after-cosmics-and-response-normalized" class="nav-link" data-scroll-target="#why-flat-fielding-is-optional-ordered-after-cosmics-and-response-normalized">Why Flat-Fielding Is Optional, Ordered After Cosmics, and Response-Normalized</a></li>
   <li><a href="#building-a-normalized-master-flat" id="toc-building-a-normalized-master-flat" class="nav-link" data-scroll-target="#building-a-normalized-master-flat">Building a Normalized Master Flat</a></li>
   <li><a href="#applying-the-master-flat" id="toc-applying-the-master-flat" class="nav-link" data-scroll-target="#applying-the-master-flat">Applying the Master Flat</a></li>
   <li><a href="#diagnostic-master-flat-figures" id="toc-diagnostic-master-flat-figures" class="nav-link" data-scroll-target="#diagnostic-master-flat-figures">Diagnostic Master Flat Figures</a></li>
@@ -585,6 +586,36 @@ window.Quarto = {
 <section id="optional-halogen-flat-fielding-flat.py" class="level2">
 <h2 class="anchored" data-anchor-id="optional-halogen-flat-fielding-flat.py">Optional Halogen Flat-Fielding (<code>flat.py</code>)</h2>
 <p>HFOSC halogen flat frames have a strong spectral lamp continuum along the dispersion axis (columns, axis 1) and a gentle illumination gradient along the slit (rows, axis 0). Removing both leaves only the pixel-to-pixel quantum-efficiency variations and red-end CCD fringing.</p>
+<div class="callout callout-style-default callout-important callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>Optional Step — and Strictly Ordered After Cosmic-Ray Rejection
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Halogen flat-fielding in <code>SpectroTools</code> is <strong>completely optional</strong> and <strong>must always follow LA-Cosmic</strong> (<code>Bias → Cosmic → Flat → Extraction</code>):</p>
+<ul>
+<li><strong>Clean no-op skip:</strong> When <code>flat_files</code> is <code>None</code> or empty (<code>[]</code>), <code>flat.make_master_flat()</code> returns <code>None</code>, and <code>flat.apply_flat(image, master_flat=None)</code> returns <code>image</code> unchanged—so you can skip flat-fielding without modifying any downstream code.</li>
+<li><strong>Protects LA-Cosmic’s detector noise model:</strong> <code>astroscrappy.detect_cosmics</code> models pixel variance from raw, bias-subtracted ADU counts using physical gain (<span class="math inline">\(1.8\ \mathrm{e}^-/\mathrm{ADU}\)</span>) and read noise (<span class="math inline">\(6.3\ \mathrm{e}^-\)</span>). Dividing by a flat field <em>before</em> cosmic-ray rejection distorts local pixel variance and can degrade Laplacian edge detection.</li>
+<li><strong>Preserves Horne’s (1986) optimal extraction statistics:</strong> Because the normalized master flat is centered around <span class="math inline">\(1.0\)</span>, dividing <em>after</em> cosmic-ray rejection preserves the physical ADU count scale needed for accurate variance weighting in <code>spectrum_extractor.py</code>.</li>
+</ul>
+</div>
+</div>
+<section id="why-flat-fielding-is-optional-ordered-after-cosmics-and-response-normalized" class="level3">
+<h3 class="anchored" data-anchor-id="why-flat-fielding-is-optional-ordered-after-cosmics-and-response-normalized">Why Flat-Fielding Is Optional, Ordered After Cosmics, and Response-Normalized</h3>
+<ul>
+<li><strong>Why it is optional:</strong> Spectroscopic observers do not always acquire or apply halogen lamp flats—for example, when calibration lamps are unavailable, when red-end CCD fringing is negligible (e.g., blue-optical Grism 7 observations), or when spectrophotometric standard-star response calibration alone sufficiently corrects smooth throughput variations. To support both workflows transparently, <code>flat.make_master_flat()</code> returns <code>None</code> whenever <code>flat_files</code> is <code>None</code> or empty, and <code>flat.apply_flat()</code> acts as a clean no-op whenever <code>master_flat=None</code>, passing the cosmic-cleaned <code>CCDData</code> frame unchanged to extraction.</li>
+<li><strong>Why it MUST come <em>after</em> cosmic-ray rejection (<code>Bias → Cosmic → Flat → Extraction</code>):</strong>
+<ul>
+<li><code>astroscrappy.detect_cosmics</code> (called in <code>cosmic.py</code>) detects cosmic rays using a 2D Laplacian edge filter normalized by a detector noise model built from <strong>raw, bias-subtracted ADU counts</strong>, physical detector gain (<span class="math inline">\(1.8\ \mathrm{e}^-/\mathrm{ADU}\)</span>), and read noise (<span class="math inline">\(6.3\ \mathrm{e}^-\)</span>). Dividing a frame by a flat field <em>before</em> cosmic-ray rejection scales pixel counts unevenly across fringing peaks, vignetted edges, and sensitivity dips, distorting the local Poisson shot-noise variance relative to read noise and degrading Laplacian edge detection.</li>
+<li>Applying <code>flat.apply_flat()</code> <em>after</em> <code>cosmic.remove_cosmics()</code> keeps LA-Cosmic’s noise model exact. Because <code>make_master_flat()</code> produces a dimensionless master flat tightly centered around <span class="math inline">\(1.0\)</span> (with outliers and low-signal edges clamped to <span class="math inline">\(1.0\)</span>), dividing afterward preserves the ADU count scale, ensuring Horne’s (1986) variance model in <code>spectrum_extractor.py</code> remains accurate.</li>
+</ul></li>
+<li><strong>Why halogen flats must be response-normalized rather than divided raw:</strong> Raw HFOSC halogen exposures carry the strong blackbody spectral energy distribution (SED) of the internal quartz-halogen lamp multiplied by the grism efficiency curve along dispersion, plus a gentle illumination gradient along the slit. Dividing a science frame by a raw (or merely scalar-scaled) flat would imprint the lamp’s blackbody shape onto the extracted target spectrum and introduce an artificial spatial tilt across sky windows. <code>make_master_flat()</code> therefore divides out the smooth 1D lamp+grism continuum (<code>_fit_dispersion_profile</code>) and, by default, the 1D slit illumination gradient (<code>normalize_illumination=True</code>), isolating only true pixel-to-pixel quantum-efficiency variations and red-end fringing.</li>
+</ul>
+</section>
 <section id="building-a-normalized-master-flat" class="level3">
 <h3 class="anchored" data-anchor-id="building-a-normalized-master-flat">Building a Normalized Master Flat</h3>
 <p><code>flat.make_master_flat(...)</code> builds a dimensionless 2D master flat through these steps:</p>

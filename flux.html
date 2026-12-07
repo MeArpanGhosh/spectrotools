@@ -451,7 +451,7 @@ window.Quarto = {
   <li><a href="#extinction-curve" id="toc-extinction-curve" class="nav-link" data-scroll-target="#extinction-curve">Extinction Curve</a></li>
   <li><a href="#two-way-airmass-resolution-resolve_airmass" id="toc-two-way-airmass-resolution-resolve_airmass" class="nav-link" data-scroll-target="#two-way-airmass-resolution-resolve_airmass">Two-Way Airmass Resolution (<code>resolve_airmass</code>)</a></li>
   </ul></li>
-  <li><a href="#instrument-response-modeling-build_instrument_response" id="toc-instrument-response-modeling-build_instrument_response" class="nav-link" data-scroll-target="#instrument-response-modeling-build_instrument_response">2. Instrument Response Modeling (<code>build_instrument_response</code>)</a>
+  <li><a href="#instrument-response-curve-build_instrument_response-apply_response_correction" id="toc-instrument-response-curve-build_instrument_response-apply_response_correction" class="nav-link" data-scroll-target="#instrument-response-curve-build_instrument_response-apply_response_correction">2. Instrument Response Curve (<code>build_instrument_response</code> &amp; <code>apply_response_correction</code>)</a>
   <ul class="collapse">
   <li><a href="#calspec-standards-resolution-degradation" id="toc-calspec-standards-resolution-degradation" class="nav-link" data-scroll-target="#calspec-standards-resolution-degradation">CALSPEC Standards &amp; Resolution Degradation</a></li>
   <li><a href="#telluric-masking-continuum-fitting" id="toc-telluric-masking-continuum-fitting" class="nav-link" data-scroll-target="#telluric-masking-continuum-fitting">Telluric Masking &amp; Continuum Fitting</a></li>
@@ -460,7 +460,7 @@ window.Quarto = {
   <li><a href="#photometric-flux-calibration-finalize_flux_calibration" id="toc-photometric-flux-calibration-finalize_flux_calibration" class="nav-link" data-scroll-target="#photometric-flux-calibration-finalize_flux_calibration">3. Photometric Flux Calibration (<code>finalize_flux_calibration</code>)</a>
   <ul class="collapse">
   <li><a href="#supported-photometric-systems-zero-points" id="toc-supported-photometric-systems-zero-points" class="nav-link" data-scroll-target="#supported-photometric-systems-zero-points">Supported Photometric Systems &amp; Zero-Points</a></li>
-  <li><a href="#scaling-modes-relative-fallback" id="toc-scaling-modes-relative-fallback" class="nav-link" data-scroll-target="#scaling-modes-relative-fallback">Scaling Modes &amp; Relative Fallback</a></li>
+  <li><a href="#scaling-modes-graceful-relative-fallback" id="toc-scaling-modes-graceful-relative-fallback" class="nav-link" data-scroll-target="#scaling-modes-graceful-relative-fallback">Scaling Modes &amp; Graceful Relative Fallback</a></li>
   </ul></li>
   <li><a href="#diagnostic-flux-calibration-figures" id="toc-diagnostic-flux-calibration-figures" class="nav-link" data-scroll-target="#diagnostic-flux-calibration-figures">Diagnostic Flux Calibration Figures</a>
   <ul class="collapse">
@@ -511,40 +511,51 @@ window.Quarto = {
 <hr>
 <section id="atmospheric-extinction-airmass-resolution" class="level2">
 <h2 class="anchored" data-anchor-id="atmospheric-extinction-airmass-resolution">1. Atmospheric Extinction &amp; Airmass Resolution</h2>
+<p>Because atmospheric Rayleigh scattering and ozone absorption attenuate blue wavelengths much more strongly than red wavelengths—and because the science target and spectrophotometric standard star are generally observed at different zenith distances—both spectra must first be corrected independently to the top of the atmosphere (<span class="math inline">\(X = 0\)</span>) before modeling or applying the instrumental throughput curve.</p>
 <section id="extinction-curve" class="level3">
 <h3 class="anchored" data-anchor-id="extinction-curve">Extinction Curve</h3>
-<p>Bundled at <code>calspec/iao_extinction.dat</code> (<code>DEFAULT_EXT_FILE</code>, resolved portably via <code>Path(__file__).resolve().parent.parent / "calspec"</code>), the IAO Hanle atmospheric extinction curve <span class="math inline">\(k_\lambda\)</span> (<span class="math inline">\(\mathrm{mag\ airmass^{-1}}\)</span>) is linearly interpolated onto the spectrum’s wavelength grid and applied to flux, error, and sky arrays:</p>
-<p><span class="math display">\[F_{\text{corr}}(\lambda) = F(\lambda) \times 10^{0.4\, k_\lambda\, X}\]</span></p>
+<p>Bundled at <code>calspec/iao_extinction.dat</code> (<code>DEFAULT_EXT_FILE</code>, resolved portably via <code>Path(__file__).resolve().parent.parent / "calspec"</code>), the IAO Hanle (<span class="math inline">\(4500\ \mathrm{m}\)</span>) atmospheric extinction curve <span class="math inline">\(k(\lambda)\)</span> (<span class="math inline">\(\mathrm{mag\ airmass^{-1}}\)</span>) is linearly interpolated onto the spectrum’s wavelength grid and applied identically to <code>flux</code>, <code>error</code>, and <code>sky</code> so signal-to-noise ratios remain unchanged:</p>
+<p><span class="math display">\[F_{\text{corr}}(\lambda) = F(\lambda) \times 10^{0.4\, k(\lambda)\, X}, \qquad \sigma_{\text{corr}}(\lambda) = \sigma(\lambda) \times 10^{0.4\, k(\lambda)\, X}\]</span></p>
 </section>
 <section id="two-way-airmass-resolution-resolve_airmass" class="level3">
 <h3 class="anchored" data-anchor-id="two-way-airmass-resolution-resolve_airmass">Two-Way Airmass Resolution (<code>resolve_airmass</code>)</h3>
-<p><code>_extinction_correct</code> resolves airmass <span class="math inline">\(X\)</span> in priority order:</p>
+<p><code>_extinction_correct</code> resolves the effective airmass <span class="math inline">\(X\)</span> in strict priority order:</p>
 <ol type="1">
 <li><strong>Explicit <code>airmass</code> argument</strong> (<code>AMSOURCE = "USER"</code>, validated <span class="math inline">\(1 \le X \le 10\)</span>).</li>
-<li><strong>FITS Header lookup</strong> (<code>AMSOURCE = "HEADER"</code>): checks <code>AIRMASS</code>, <code>AIRMASS0</code>, <code>SECZ</code>, and <code>AMASS</code>.</li>
-<li><strong>RA/Dec + UT exposure-averaged estimation</strong> (<code>AMSOURCE = "ESTIMATED"</code>): if header airmass is absent (as in standard HFOSC headers), <code>estimate_airmass</code> reads <code>RA</code>, <code>DEC</code>, <code>DATE-OBS</code> + <code>TM_START</code>/<code>UT</code>/<code>UTSTART</code>/<code>TIME-OBS</code>, and <code>EXPTIME</code> for <code>HCT_SITE</code> (<code>lat = 32.7794°</code>, <code>lon = 78.9642°</code>, <code>height = 4500.0 m</code>). It computes geometric altitude at exposure start, midpoint, and end, converts via <strong>Pickering (2002)</strong>: <span class="math display">\[X(h) = \frac{1}{\sin\!\left(h + \frac{244}{165 + 47\, h^{1.1}}\right)}\]</span> and integrates via Stetson’s midpoint rule <span class="math inline">\(X = (X_0 + 4 X_m + X_1) / 6\)</span>.</li>
-<li><strong>Interactive prompt fallback</strong> (only when <code>interactive=True</code>).</li>
+<li><strong>FITS Header lookup</strong> (<code>AMSOURCE = "HEADER"</code>): inspects <code>AIRMASS</code>, <code>AIRMASS0</code>, <code>SECZ</code>, and <code>AMASS</code> in order and accepts the first finite value in <span class="math inline">\([1.0, 10.0]\)</span>.</li>
+<li><strong>Automatic RA/Dec + UT exposure-averaged estimation</strong> (<code>AMSOURCE = "ESTIMATED"</code>): whenever header airmass keywords are absent or invalid (common in raw HFOSC FITS headers), <code>resolve_airmass</code> falls back to <code>estimate_airmass</code> using target coordinates (<code>RA</code>, <code>DEC</code>), UTC exposure start (<code>DATE-OBS</code> paired with <code>TM_START</code>, <code>UT</code>, <code>UTSTART</code>, or <code>TIME-OBS</code> when needed), <code>EXPTIME</code>, and the IAO Hanle site coordinates (<code>HCT_SITE</code>: <span class="math inline">\(\text{lat} = 32.7794^\circ\)</span>, <span class="math inline">\(\text{lon} = 78.9642^\circ\)</span>, <span class="math inline">\(\text{height} = 4500.0\ \mathrm{m}\)</span>).
+<ul>
+<li><p><code>_parse_radec</code> accepts sexagesimal or decimal coordinates and automatically repairs malformed double-decimal FITS header strings (e.g., <code>'20:51:26.18.4'</code>).</p></li>
+<li><p><code>_altitude_deg</code> computes Greenwich Mean Sidereal Time, local hour angle, and geometric altitude <span class="math inline">\(h\)</span> (requiring <span class="math inline">\(\min(h) \ge 5^\circ\)</span>) at three epochs across the integration: exposure start (<span class="math inline">\(t_0\)</span>), midpoint (<span class="math inline">\(t_0 + 0.5\, t_{\text{exp}}\)</span>), and end (<span class="math inline">\(t_0 + t_{\text{exp}}\)</span>).</p></li>
+<li><p>Each altitude <span class="math inline">\(h\)</span> (in degrees) is converted via the <strong>Pickering (2002)</strong> formula—which remains accurate down to low elevations where <span class="math inline">\(\sec z\)</span> breaks down:</p>
+<p><span class="math display">\[X(h) = \frac{1}{\sin\!\left(h + \dfrac{244}{165 + 47\, h^{1.1}}\right)}\]</span></p></li>
+<li><p>The three instantaneous airmasses (<span class="math inline">\(X_0, X_m, X_1\)</span>) are integrated using <strong>Stetson’s Simpson-rule weighting</strong> to capture airmass drift over long exposures:</p>
+<p><span class="math display">\[X = \frac{X_0 + 4 X_m + X_1}{6}\]</span></p></li>
+</ul></li>
+<li><strong>Interactive prompt fallback</strong> (<code>AMSOURCE = "USER"</code>, only when <code>interactive=True</code>; non-interactive runs raise a <code>RuntimeError</code> rather than silently omitting extinction when <code>require=True</code>).</li>
 </ol>
-<p>The resolved airmass and its provenance are stored in <code>AIRMUSED</code> and <code>AMSOURCE</code>.</p>
+<p>The resolved airmass and its provenance are recorded in the FITS header keywords <code>AIRMUSED</code> and <code>AMSOURCE</code>.</p>
 <hr>
 </section>
 </section>
-<section id="instrument-response-modeling-build_instrument_response" class="level2">
-<h2 class="anchored" data-anchor-id="instrument-response-modeling-build_instrument_response">2. Instrument Response Modeling (<code>build_instrument_response</code>)</h2>
+<section id="instrument-response-curve-build_instrument_response-apply_response_correction" class="level2">
+<h2 class="anchored" data-anchor-id="instrument-response-curve-build_instrument_response-apply_response_correction">2. Instrument Response Curve (<code>build_instrument_response</code> &amp; <code>apply_response_correction</code>)</h2>
 <section id="calspec-standards-resolution-degradation" class="level3">
 <h3 class="anchored" data-anchor-id="calspec-standards-resolution-degradation">CALSPEC Standards &amp; Resolution Degradation</h3>
-<p>Two STIS/NICMOS CALSPEC standards are bundled in <code>calspec/</code>:</p>
+<p>Two Hubble Space Telescope STIS/NICMOS CALSPEC spectrophotometric standards are bundled in <code>calspec/</code> (read from HDU 1 <code>BinTableHDU</code> <code>WAVELENGTH</code> and <code>FLUX</code> columns):</p>
 <ul>
 <li><code>calspec/feige34_stis_006.fits</code> (<code>DEFAULT_CALSPEC_FITS</code>)</li>
 <li><code>calspec/feige110_stisnic_008.fits</code></li>
 </ul>
-<p>To match HFOSC’s spectral resolving power (<span class="math inline">\(R = \lambda / \mathrm{FWHM} = 1200\)</span>, <code>HFOSC_RESOLUTION</code>), <code>_degrade_to_resolution</code> resamples the overlapping CALSPEC flux onto a uniform <span class="math inline">\(\ln \lambda\)</span> grid and applies a Gaussian convolution with <span class="math inline">\(\sigma_{\ln \lambda} = (R \cdot 2.35482)^{-1}\)</span>.</p>
+<p>Because space-based CALSPEC templates resolve sharp stellar Balmer and metal absorption lines much more narrowly than HFOSC’s low-resolution grisms, dividing an HFOSC standard-star spectrum directly by an un-degraded reference creates spurious P-Cygni-like spikes in the response curve across every stellar line. To match HFOSC’s resolving power (<span class="math inline">\(R = \lambda / \mathrm{FWHM} = 1200\)</span>, <code>HFOSC_RESOLUTION</code>), <code>_degrade_to_resolution</code> extracts the overlapping reference range (<span class="math inline">\([0.97\,\lambda_{\min},\; 1.03\,\lambda_{\max}]\)</span>), resamples the CALSPEC flux onto a uniform logarithmic wavelength grid (<span class="math inline">\(\ln \lambda\)</span>, where constant <span class="math inline">\(R\)</span> corresponds to a constant Gaussian kernel width <span class="math inline">\(\sigma_{\ln \lambda} = (R \cdot 2.354820045)^{-1}\)</span>), and convolves with a 1D Gaussian (<code>gaussian_filter1d</code>) before interpolating onto the standard star’s dispersion grid.</p>
 </section>
 <section id="telluric-masking-continuum-fitting" class="level3">
 <h3 class="anchored" data-anchor-id="telluric-masking-continuum-fitting">Telluric Masking &amp; Continuum Fitting</h3>
 <ol type="1">
-<li>The extinction-corrected standard-star count rate (<span class="math inline">\(\text{flux} / \text{EXPTIME}\)</span>) is divided by the degraded CALSPEC spectrum and optionally median-normalized (<code>normalize_response=True</code>).</li>
-<li>Edge regions and major telluric absorption bands are masked per grism (<code>DEFAULT_GRISM_MASKS</code>):</li>
+<li><p>The extinction-corrected standard star is converted to count rate (<span class="math inline">\(F_{\text{std,corr}} / \text{EXPTIME}\)</span>) and divided by the resolution-degraded CALSPEC physical flux:</p>
+<p><span class="math display">\[R_{\text{raw}}(\lambda) = \frac{F_{\text{std,corr}}(\lambda) / t_{\text{exp,std}}}{F_{\text{CALSPEC,deg}}(\lambda)}\]</span></p>
+<p>When <code>normalize_response=True</code> (default), <span class="math inline">\(R_{\text{raw}}(\lambda)\)</span> is divided by its median over valid pixels so the relative response curve is dimensionless and centered near unity.</p></li>
+<li><p>Noisy, low-throughput grism ends and strong atmospheric telluric bands (<span class="math inline">\(\mathrm{O}_2\)</span> B-band, <span class="math inline">\(\mathrm{H}_2\mathrm{O}\)</span> absorption windows, and <span class="math inline">\(\mathrm{O}_2\)</span> A-band) are excluded per grism (<code>DEFAULT_GRISM_MASKS</code>):</p></li>
 </ol>
 <table class="caption-top table">
 <colgroup>
@@ -573,12 +584,14 @@ window.Quarto = {
 </tbody>
 </table>
 <ol start="3" type="1">
-<li>To prevent deep telluric troughs from pulling down the running filter near mask boundaries, masked pixels are linearly bridged before applying a running median filter (<code>scipy.ndimage.percentile_filter(..., percentile=50, size=filter_size)</code> with <code>filter_size=350</code>), and a smooth polynomial (<code>poly_deg=10</code>) is fitted over the unmasked pixels inside <code>fit_range</code>.</li>
+<li><strong>Telluric bridging, median filtering &amp; polynomial fit:</strong> Before smoothing, masked telluric intervals are linearly bridged across adjacent unmasked pixels (<code>np.interp</code>) so deep atmospheric troughs cannot pull down the running filter near mask edges. A running median filter (<code>scipy.ndimage.percentile_filter(..., percentile=50, size=filter_size, mode="nearest")</code> with <code>filter_size=350</code>, forced odd) suppresses narrow stellar residuals and pixel noise, and a smooth polynomial (<code>np.polynomial.Polynomial.fit</code>, default <code>poly_deg=10</code>, safely capped at <code>n_valid - 1</code>) is fitted exclusively over the unmasked pixels to define <code>response_poly</code> and the valid calibrated domain <code>fit_range = (min(wave[mask]), max(wave[mask]))</code>.</li>
 </ol>
 </section>
 <section id="applying-response-correction-apply_response_correction" class="level3">
 <h3 class="anchored" data-anchor-id="applying-response-correction-apply_response_correction">Applying Response Correction (<code>apply_response_correction</code>)</h3>
-<p>Corrects the science target for atmospheric extinction, converts to count rate (<span class="math inline">\(\text{EXPTIME}\)</span>), and divides by <code>response_poly(wave)</code> within <code>fit_range</code> (clamping <code>response &lt;= 1e-12</code> or out-of-range pixels to <code>NaN</code> with <code>QUALITY = 1</code>).</p>
+<p><code>apply_response_correction</code> corrects the science target for atmospheric extinction at its own airmass (<code>resolve_airmass</code>, <code>require=True</code>), converts <code>flux</code>, <code>error</code>, and <code>sky</code> to count rate (<code>EXPTIME</code>), and divides by <code>response_poly(wave)</code>:</p>
+<p><span class="math display">\[F_{\text{respc}}(\lambda) = \frac{F_{\text{sci,corr}}(\lambda) / t_{\text{exp,sci}}}{R_{\text{poly}}(\lambda)}\]</span></p>
+<p>Wavelengths outside <code>fit_range</code>, pixels where <code>response_poly(wave) &lt;= 1e-12</code>, or non-finite values are explicitly set to <strong><code>NaN</code></strong> and flagged with <strong><code>QUALITY = 1</code></strong>, while all validly calibrated pixels receive <strong><code>QUALITY = 0</code></strong>. Out-of-range edge regions are never silently zero-filled.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> spectrotools <span class="im">import</span> flux_calibrator <span class="im">as</span> fc</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>resp <span class="op">=</span> fc.build_instrument_response(</span>
@@ -599,10 +612,10 @@ window.Quarto = {
 </section>
 <section id="photometric-flux-calibration-finalize_flux_calibration" class="level2">
 <h2 class="anchored" data-anchor-id="photometric-flux-calibration-finalize_flux_calibration">3. Photometric Flux Calibration (<code>finalize_flux_calibration</code>)</h2>
-<p>Slit losses and non-photometric sky conditions mean a long-slit standard star establishes the <strong>relative spectral shape</strong>, while contemporaneous broadband photometry sets the <strong>absolute flux scale</strong>.</p>
+<p>In long-slit spectroscopy through narrow slits, seeing variations, guiding offsets between the science target and standard star, differential atmospheric refraction, and non-photometric sky transparency introduce <strong>slit losses</strong> that vary from exposure to exposure. Consequently, standard-star calibration faithfully recovers the <strong>relative spectral energy distribution</strong> (<code>counts/s</code>), whereas contemporaneous broadband photometry—which integrates the entire stellar PSF—is required to anchor the <strong>absolute physical flux scale</strong>.</p>
 <section id="supported-photometric-systems-zero-points" class="level3">
 <h3 class="anchored" data-anchor-id="supported-photometric-systems-zero-points">Supported Photometric Systems &amp; Zero-Points</h3>
-<p><code>ZP_FLUX_DICT</code> stores zero-magnitude flux densities <span class="math inline">\(f_{\lambda,0}\)</span> in units of <span class="math inline">\(10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span>:</p>
+<p><code>ZP_FLUX_DICT</code> stores zero-magnitude flux densities <span class="math inline">\(f_{\lambda,0}\)</span> in units of <span class="math inline">\(10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> across both <strong>Vega</strong> (Bessell 1998 <span class="math inline">\(UBVRI\)</span> and Gaia) and <strong>AB</strong> (Palomar/ZTF <span class="math inline">\(g/r/i\)</span>) magnitude systems, matching the native photometric conventions in which those surveys are published:</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 20%">
@@ -700,17 +713,19 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
-<p>For ZTF AB bands, <code>ZP_WAVE_DICT</code> computes the exact pivot wavelength <span class="math inline">\(\lambda_{\text{piv}} = \sqrt{f_{\nu,\text{AB}}\, c / f_{\lambda,0}}\)</span> where <span class="math inline">\(f_{\nu,\text{AB}} = 3.631 \times 10^{-20}\ \mathrm{erg\ s^{-1}\ cm^{-2}\ Hz^{-1}}\)</span>.</p>
+<p><code>mag2flux</code> converts each observed magnitude <span class="math inline">\(m_i \pm \sigma_{m,i}\)</span> (defaulting to <code>DEFAULT_MAG_ERR = 0.02</code> mag when omitted) into physical flux density in <span class="math inline">\(10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> via <span class="math inline">\(f_{\text{phot},i} = f_{\lambda,0}\, 10^{-0.4\, m_i}\)</span> and <span class="math inline">\(\sigma_{f,i} = (\sigma_{m,i} / 1.085736)\, f_{\text{phot},i}\)</span>. For ZTF AB bands, <code>ZP_WAVE_DICT</code> computes the exact pivot wavelength <span class="math inline">\(\lambda_{\text{piv}} = \sqrt{f_{\nu,\text{AB}}\, c / f_{\lambda,0}}\)</span> where <span class="math inline">\(f_{\nu,\text{AB}} = 3.631 \times 10^{-20}\ \mathrm{erg\ s^{-1}\ cm^{-2}\ Hz^{-1}}\)</span>. Bands falling outside the setup’s usable grism range (<code>_usable_range(mask_ranges)</code>) are automatically filtered out.</p>
 </section>
-<section id="scaling-modes-relative-fallback" class="level3">
-<h3 class="anchored" data-anchor-id="scaling-modes-relative-fallback">Scaling Modes &amp; Relative Fallback</h3>
-<p>For each usable band inside the grism’s wavelength range, <code>calibrate_flux_with_photometry</code> measures the spectrum’s median-filtered continuum (<code>continuum_window=350</code>) at the filter wavelength and computes the scale ratio <span class="math inline">\(S_i = f_{\text{spec,cont}}(\lambda_i) / f_{\text{phot},i}\)</span>:</p>
+<section id="scaling-modes-graceful-relative-fallback" class="level3">
+<h3 class="anchored" data-anchor-id="scaling-modes-graceful-relative-fallback">Scaling Modes &amp; Graceful Relative Fallback</h3>
+<p>For each usable band inside the grism’s wavelength range, <code>calibrate_flux_with_photometry</code> temporarily bridges <code>NaN</code> pixels and computes a running median continuum (<code>continuum_window=350</code> px) so narrow emission or absorption lines do not bias the broadband anchor, then measures the continuum ratio <span class="math inline">\(S_i = f_{\text{spec,cont}}(\lambda_i) / f_{\text{phot},i}\)</span>:</p>
 <ul>
-<li><strong><code>mode="constant"</code> (default):</strong> Recommended for single-band scaling (<code>V</code> or <code>ZTF-r</code>) or multi-band consistency. Computes the inverse-variance weighted mean in log space: <span class="math display">\[\ln S_{\text{master}} = \frac{\sum w_i \ln S_i}{\sum w_i}, \qquad w_i = \left(\frac{\sigma_{f,i}}{f_{\text{phot},i}}\right)^{-2}\]</span> recording <code>PHOTERR</code> and printing <span class="math inline">\(S_{\text{blue}} / S_{\text{red}}\)</span> as a color consistency check.</li>
-<li><strong><code>mode="linear"</code>:</strong> Fits a straight-line tilt <span class="math inline">\(S(\lambda) = a \lambda + b\)</span> across <span class="math inline">\(\ge 2\)</span> bands (automatically falling back to <code>"constant"</code> if fewer than 2 usable bands remain, and holding flat outside the anchor span unless <code>linear_extrapolate=True</code>).</li>
-<li><strong>Relative fallback (<code>photometry=None</code>):</strong> If no usable photometry is provided (or interactive prompt is skipped), <code>finalize_flux_calibration</code> returns <code>absolute_calibration=False</code> and keeps the spectrum in response-corrected relative <code>counts/s</code> (<code>CALMODE = "RELATIVE"</code>).</li>
+<li><p><strong><code>mode="constant"</code> (default):</strong> Ideal when anchoring with one or two bands (e.g., <span class="math inline">\(V\)</span> and/or <code>ZTF-r</code>) without overfitting photometric errors into artificial continuum tilts. For multiple usable bands, it computes the inverse-variance weighted geometric mean in log space:</p>
+<p><span class="math display">\[\ln S_{\text{master}} = \frac{\sum_i w_i \ln S_i}{\sum_i w_i}, \qquad w_i = \left(\frac{\sigma_{f,i}}{f_{\text{phot},i}}\right)^{-2}\]</span></p>
+<p>recording the propagated fractional zero-point uncertainty in <code>PHOTERR</code> and printing <span class="math inline">\(S_{\text{blue}} / S_{\text{red}}\)</span> as a color consistency check.</p></li>
+<li><p><strong><code>mode="linear"</code> (optional):</strong> Fits a linear wavelength tilt <span class="math inline">\(S(\lambda) = a \lambda + b\)</span> across <span class="math inline">\(\ge 2\)</span> usable bands (exact two-point line for 2 bands; weighted <code>curve_fit</code> for <span class="math inline">\(\ge 3\)</span> bands), allowing correction of mild chromatic slit-loss or aperture-mismatch tilts when broad multi-band wavelength coverage is available. Automatically falls back to <code>"constant"</code> if fewer than 2 usable bands remain, warns if the anchors span <span class="math inline">\(&lt; 50\%\)</span> of the finite spectrum range, and clamps <span class="math inline">\(S(\lambda)\)</span> flat beyond the outermost anchors unless <code>linear_extrapolate=True</code>.</p></li>
+<li><p><strong>Graceful relative fallback (<code>photometry=None</code>):</strong> If no photometry is supplied (and <code>interactive=False</code>, or interactive input is skipped), if all bands fall outside the grism range, or if photometric calibration cannot produce valid positive scale factors, <code>finalize_flux_calibration</code> safely falls back via <code>_stay_relative</code> (<code>absolute_calibration=False</code>, <code>CALMODE = "RELATIVE"</code>), keeping the spectrum on the response-corrected relative <code>counts/s</code> scale so <code>save_flux_calibrated_spectrum</code> writes <code>*_respc.fits</code> cleanly with <code>INST_RESP</code> and <code>QUALITY</code> preserved.</p></li>
 </ul>
-<p>Absolute outputs are scaled by <span class="math inline">\(10^{4}\)</span> to standard <span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> units (<code>CALMODE = "ABSOLUTE"</code>).</p>
+<p>When absolute calibration succeeds, <code>flux</code>, <code>error</code>, and <code>sky</code> are scaled by <span class="math inline">\(10^{4} / S(\lambda)\)</span> into standard <span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> units (<code>CALMODE = "ABSOLUTE"</code>, recording <code>PHOTBAND</code>, <code>PHOTMAGS</code>, and <code>PHOTSCAL</code>).</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>final <span class="op">=</span> fc.finalize_flux_calibration(</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    respc_result<span class="op">=</span>respc,</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    photometry<span class="op">=</span>{<span class="st">"V"</span>: (<span class="fl">13.70</span>, <span class="fl">0.02</span>), <span class="st">"R"</span>: (<span class="fl">12.15</span>, <span class="fl">0.02</span>)},</span>
