@@ -19,6 +19,7 @@ Conventions
   matching the system in which those magnitudes are published.
 """
 
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,12 +44,105 @@ from .report_logger import extract_grism_number, resolve_plot_prefix, save_diagn
 _C_ANGSTROM_S = 2.99792458e18          # speed of light [A/s]
 _AB_FNU = 3.631e-20                    # AB zero point [erg/s/cm2/Hz]
 
-#===============================================================================
-# Flux calibrator standard star   
-#===============================================================================
-CALSPEC_DIR          = Path(__file__).resolve().parent.parent / "calspec"
-DEFAULT_CALSPEC_FITS = CALSPEC_DIR / "feige34_stis_006.fits"
+# =============================================================================
+# Flux calibrator standard stars
+# =============================================================================
+CALSPEC_DIR = Path(__file__).resolve().parent.parent / "calspec"
+CALSPEC_ARCHIVE_URL = (
+    "https://archive.stsci.edu/hlsps/reference-atlases/cdbs/current_calspec/"
+)
+AVAILABLE_CALSPEC_STANDARDS = {
+    "feige34":  CALSPEC_DIR / "feige34_stis_006.fits",
+    "feige66":  CALSPEC_DIR / "feige66_002.fits",
+    "feige110": CALSPEC_DIR / "feige110_stisnic_008.fits",
+}
+DEFAULT_CALSPEC_FITS = AVAILABLE_CALSPEC_STANDARDS["feige34"]
 DEFAULT_EXT_FILE     = CALSPEC_DIR / "iao_extinction.dat"
+
+
+def _normalize_calspec_key(name):
+    """Normalize a standard-star alias by stripping spaces, hyphens, and underscores."""
+    return re.sub(r"[\s_-]+", "", str(name).strip().lower())
+
+
+_CALSPEC_ALIAS_MAP = {
+    _normalize_calspec_key(alias): path
+    for alias, path in AVAILABLE_CALSPEC_STANDARDS.items()
+}
+
+
+def list_calspec_standards():
+    """Return a sorted list of ``*.fits`` filenames currently in ``CALSPEC_DIR``."""
+    if not CALSPEC_DIR.is_dir():
+        return []
+    return sorted(
+        p.name for p in CALSPEC_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() == ".fits"
+    )
+
+
+def resolve_calspec_fits(standard=None):
+    """Resolve a CALSPEC alias, filename in ``calspec/``, or local FITS path.
+
+    Parameters
+    ----------
+    standard : str, os.PathLike, or None, optional
+        ``None`` defaults to ``DEFAULT_CALSPEC_FITS`` (Feige 34). Strings may be
+        case/space/hyphen/underscore-insensitive built-in aliases (e.g.
+        ``"Feige 34"``, ``"feige66"``, ``"feige110"``), a filename located in
+        ``CALSPEC_DIR``, or any valid local file path.
+
+    Returns
+    -------
+    pathlib.Path
+        Path to an existing CALSPEC FITS file.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the requested standard cannot be resolved to an existing file,
+        listing built-in aliases, files in ``CALSPEC_DIR``, and STScI archive
+        download instructions.
+    """
+    if standard is None:
+        if DEFAULT_CALSPEC_FITS.is_file():
+            return DEFAULT_CALSPEC_FITS
+    else:
+        if not isinstance(standard, (str, os.PathLike)):
+            raise TypeError(
+                f"standard must be a string, path-like, or None; got {type(standard).__name__}."
+            )
+        text = str(standard).strip()
+        if text:
+            alias_path = _CALSPEC_ALIAS_MAP.get(_normalize_calspec_key(text))
+            if alias_path is not None and alias_path.is_file():
+                return alias_path
+
+            direct_path = Path(text).expanduser()
+            if direct_path.is_file():
+                return direct_path.resolve()
+
+            calspec_candidate = CALSPEC_DIR / text
+            if calspec_candidate.is_file():
+                return calspec_candidate
+
+            text_lower = text.lower()
+            for fname in list_calspec_standards():
+                if fname.lower() == text_lower:
+                    return CALSPEC_DIR / fname
+
+    available_files = list_calspec_standards()
+    aliases_str = ", ".join(AVAILABLE_CALSPEC_STANDARDS.keys())
+    files_str = ", ".join(available_files) if available_files else "(none)"
+    raise FileNotFoundError(
+        f"CALSPEC standard {standard!r} could not be found.\n"
+        f"  Built-in aliases : {aliases_str}\n"
+        f"  Files in calspec/: {files_str}\n"
+        f"  Directory        : {CALSPEC_DIR}\n"
+        f"  To use any other CALSPEC standard, download its FITS file from:\n"
+        f"    {CALSPEC_ARCHIVE_URL}\n"
+        f"  place it inside {CALSPEC_DIR}, and re-run with the filename or file path."
+    )
 
 def _ab_pivot_wavelength(zp_flam_1e11):
     """Wavelength (A) at which the AB zero point f_nu equals the given f_lambda,
@@ -451,18 +545,31 @@ def _degrade_to_resolution(c_wave, c_flux, resolution):
 # =============================================================================
 def build_instrument_response(
     std_input, 
-    calspec_fits_path=DEFAULT_CALSPEC_FITS, ext_file=DEFAULT_EXT_FILE,
+    calspec_fits_path=None, ext_file=DEFAULT_EXT_FILE,
     grism=None, mask_ranges=None,
     poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION,
     normalize_response=True, plot=True, airmass=None, exptime=None,
     interactive=False, site=None, plot_dir="plots", plot_prefix=None,
+    calspec_fits=None,
 ):
-    """Derive a smooth instrument-response curve from a standard star."""
+    """Derive a smooth instrument-response curve from a standard star.
+
+    ``calspec_fits_path`` (or its keyword alias ``calspec_fits``) may be
+    ``None`` (defaults to Feige 34), a built-in standard alias such as
+    ``"Feige 34"`` / ``"feige66"`` / ``"feige110"``, a filename in ``calspec/``,
+    or any local CALSPEC FITS path.
+    """
     print("--- Building Instrument Response Curve ---")
     if not isinstance(poly_deg, (int, np.integer)) or poly_deg < 0:
         raise ValueError("poly_deg must be a non-negative integer.")
     if filter_size < 3:
         raise ValueError("filter_size must be at least 3 pixels.")
+    if calspec_fits is not None and calspec_fits_path is not None:
+        raise ValueError("Pass either 'calspec_fits' or 'calspec_fits_path', not both.")
+
+    calspec_spec = calspec_fits if calspec_fits is not None else calspec_fits_path
+    calspec_path = resolve_calspec_fits(calspec_spec)
+    print(f"  Using CALSPEC standard: {calspec_path.name}")
 
     cal_wav, std_flux, std_err, std_sky, std_hdr = _load_spectrum_input(std_input)
     if cal_wav.ndim != 1 or std_flux.ndim != 1 or cal_wav.size != std_flux.size:
@@ -474,7 +581,7 @@ def build_instrument_response(
         require=True, label="standard star",
     )
 
-    with fits.open(calspec_fits_path) as hdul_cal:
+    with fits.open(calspec_path) as hdul_cal:
         if len(hdul_cal) < 2 or not isinstance(hdul_cal[1], fits.BinTableHDU):
             raise ValueError("CALSPEC FITS must contain a binary-table extension at HDU 1.")
         cal_data = hdul_cal[1].data
