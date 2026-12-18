@@ -38,6 +38,14 @@ Keep `image` and `arc_image` as `CCDData` objects when passing them to `extract_
    $$y_{\text{trace}}(\lambda) = \sum_{k=0}^{\text{order}} c_k\, \lambda^k$$
    which models optical camera curvature, grism tilt, and sub-pixel drift across the full detector.
 
+::: {.callout-note title="Why Trace Fitting Is Non-Interactive by Default"}
+`find_trace` fits the spectral trace automatically without requiring interactive GUI point-and-click selection for three reasons:
+
+- **Outlier immunity:** Sampling dispersion columns at intervals of `step = max(20, ncol // 20)` ($\ge 20$ columns) and filtering centroids with a 13-point median filter (`|y - y_med| < 5` pixels) before polynomial fitting rejects isolated cosmic-ray residuals, bad columns, and deep telluric or stellar absorption troughs.
+- **Horne (1986) tolerance:** Because `build_spatial_profile` constructs an empirical, normalized spatial profile $P_{x,\lambda}$ directly from median-combined high-S/N slices aligned to `trace(col)`, minor sub-pixel trace wobble is naturally absorbed into the spatial profile rather than corrupting the extracted flux.
+- **Clean scriptability:** Keeping trace fitting non-interactive by default ensures batch reduction scripts and Jupyter *"Run All"* workflows execute cleanly without stalling for manual clicks.
+:::
+
 ### 2. Parallel Sky Background Estimation (`extract_sky_background`)
 
 1. **Parallel flanking sky windows:** For every dispersion column $\lambda$, `extract_sky_background` places two parallel background windows of width $w$ (`sky_width=8` px) symmetrically above and below the fitted trace center $c(\lambda) = y_{\text{trace}}(\lambda)$, separated from the science aperture (`±aperture`, $a$; default `8` px, or `10` px in the example) by a buffer gap $g$ (`sky_gap=15` px):
