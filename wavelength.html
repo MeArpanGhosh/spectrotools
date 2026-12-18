@@ -451,7 +451,8 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#reference-dispersion-fit-load_wavelength_reference" id="toc-reference-dispersion-fit-load_wavelength_reference" class="nav-link" data-scroll-target="#reference-dispersion-fit-load_wavelength_reference">1. Reference Dispersion Fit (<code>load_wavelength_reference</code>)</a></li>
   <li><a href="#cross-correlation-flexure-shift-calculate_nightly_shift" id="toc-cross-correlation-flexure-shift-calculate_nightly_shift" class="nav-link" data-scroll-target="#cross-correlation-flexure-shift-calculate_nightly_shift">2. Cross-Correlation Flexure Shift (<code>calculate_nightly_shift</code>)</a></li>
-  <li><a href="#flexure-corrected-wavelength-mapping-calibrate_wavelengths" id="toc-flexure-corrected-wavelength-mapping-calibrate_wavelengths" class="nav-link" data-scroll-target="#flexure-corrected-wavelength-mapping-calibrate_wavelengths">3. Flexure-Corrected Wavelength Mapping (<code>calibrate_wavelengths</code>)</a></li>
+  <li><a href="#non-interactive-dispersion-re-calibration-recalibratedispersionsolution" id="toc-non-interactive-dispersion-re-calibration-recalibratedispersionsolution" class="nav-link" data-scroll-target="#non-interactive-dispersion-re-calibration-recalibratedispersionsolution">3. Non-Interactive Dispersion Re-Calibration (<code>ReCalibrateDispersionSolution</code>)</a></li>
+  <li><a href="#flexure-corrected-wavelength-mapping-calibrate_wavelengths" id="toc-flexure-corrected-wavelength-mapping-calibrate_wavelengths" class="nav-link" data-scroll-target="#flexure-corrected-wavelength-mapping-calibrate_wavelengths">4. Flexure-Corrected Wavelength Mapping (<code>calibrate_wavelengths</code>)</a></li>
   </ul></li>
   <li><a href="#diagnostic-wavelength-calibration-plots" id="toc-diagnostic-wavelength-calibration-plots" class="nav-link" data-scroll-target="#diagnostic-wavelength-calibration-plots">Diagnostic Wavelength Calibration Plots</a>
   <ul class="collapse">
@@ -531,13 +532,40 @@ window.Quarto = {
 <h3 class="anchored" data-anchor-id="cross-correlation-flexure-shift-calculate_nightly_shift">2. Cross-Correlation Flexure Shift (<code>calculate_nightly_shift</code>)</h3>
 <p>Z-score normalizes both the reference arc profile and tonight’s extracted arc profile, computes full cross-correlation (<code>scipy.signal.correlate(..., mode="same")</code>) across pixel lags (<code>correlation_lags</code>), and selects the peak lag <code>pixel_shift</code>:</p>
 <ul>
-<li>A positive <code>pixel_shift</code> indicates tonight’s arc is shifted toward larger pixel indices relative to the reference template.</li>
+<li><strong>Positive-shift convention:</strong> A positive shift indicates tonight’s arc is shifted right (toward larger pixel indices) relative to the master reference template.</li>
+<li><strong>Optional sub-pixel pre-alignment (<code>use_phase_xcorr=True</code>):</strong> Refines the initial shift to sub-pixel precision with <code>calculate_pixshift_with_phase_cross_correlation(..., upsample_factor=10)</code>, using <code>skimage.registration.phase_cross_correlation</code> when installed and falling back cleanly (with an <code>ImportWarning</code>) to parabolic peak refinement around the integer cross-correlation lag otherwise.</li>
 </ul>
 </section>
+<section id="non-interactive-dispersion-re-calibration-recalibratedispersionsolution" class="level3">
+<h3 class="anchored" data-anchor-id="non-interactive-dispersion-re-calibration-recalibratedispersionsolution">3. Non-Interactive Dispersion Re-Calibration (<code>ReCalibrateDispersionSolution</code>)</h3>
+<p>By default (<code>recal_method="p3"</code>), <code>run_wavelength_calibration</code> refines the initial rigid shift by fitting both a smooth geometric pixel transformation and a lamp flux-scale factor matching tonight’s baseline-subtracted arc onto the master arc (<code>RefSpectrum(x) ≈ flux_scale * SpectrumY(f(x))</code>). Set <code>recal_method=None</code> to skip this refinement and use only the rigid cross-correlation shift.</p>
+<p>Supported <code>recal_method</code> models include:</p>
+<ul>
+<li><strong><code>"pN"</code> / <code>"cN"</code>:</strong> Power-law or Chebyshev polynomial coordinate warps of degree <code>N</code> (normalized to <span class="math inline">\([-1, 1]\)</span> when <code>scalepixel=True</code>; <code>"p0"</code> and <code>"c0"</code> represent rigid offsets with unit slope).</li>
+<li><strong><code>"v"</code> and <code>"x"</code>:</strong> Pure velocity stretch (<span class="math inline">\(1 + v/c\)</span>) and combined velocity stretch plus pixel shift.</li>
+<li><strong><code>"l[p][v][w]N"</code>:</strong> Regularized Legendre coefficient transformations parameterized by shift <code>p</code>, velocity stretch <code>v</code>, and polynomial warp <code>w</code> of degree <code>N</code>, optionally regularized via <code>Reg</code> (<code>Reg=0</code> by default).</li>
+</ul>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Parameter Vector Layout &amp; Safety Fallbacks
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ul>
+<li><strong><code>fit_flux_scale</code> / <code>has_flux_scale</code> default:</strong> <code>ReCalibrateDispersionSolution()</code> and <code>_evaluate_dispersion_mapping()</code> both default to <code>fit_flux_scale=True</code> and <code>has_flux_scale=True</code>, placing the fitted multiplicative lamp scale at index <code>0</code> and the geometric parameters afterward. Pass <code>False</code> when working with geometry-only parameter vectors.</li>
+<li><strong>Monotonicity &amp; array-length guards:</strong> <code>_compute_recalibrated_pixel_shift()</code> verifies forward monotonicity of the fitted mapping, inverts it via <code>PchipInterpolator</code> (and validates inverse monotonicity) before computing per-pixel shifts. If the mapping is non-monotonic, the master arc is missing, arcs contain non-finite/degenerate values, or array lengths differ (e.g., a trimmed science spectrum paired with a full-length arc), the pipeline warns and falls back cleanly to the rigid cross-correlation shift.</li>
+</ul>
+</div>
+</div>
+</section>
 <section id="flexure-corrected-wavelength-mapping-calibrate_wavelengths" class="level3">
-<h3 class="anchored" data-anchor-id="flexure-corrected-wavelength-mapping-calibrate_wavelengths">3. Flexure-Corrected Wavelength Mapping (<code>calibrate_wavelengths</code>)</h3>
-<p>Evaluates the reference polynomial at shifted pixel coordinates:</p>
-<p><span class="math display">\[\lambda(x) = P_{\text{ref}}(x - \text{pixel\_shift})\]</span></p>
+<h3 class="anchored" data-anchor-id="flexure-corrected-wavelength-mapping-calibrate_wavelengths">4. Flexure-Corrected Wavelength Mapping (<code>calibrate_wavelengths</code>)</h3>
+<p>Evaluates the reference polynomial at shifted pixel coordinates (using scalar or per-pixel <code>effective_shift</code>):</p>
+<p><span class="math display">\[\lambda(x) = P_{\text{ref}}(x - \text{effective\_shift})\]</span></p>
 <p>and prints a dispersion summary table including pixel range, wavelength coverage, mean dispersion, and min/max dispersion (<span class="math inline">\(\text{\AA/pixel}\)</span>).</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> spectrotools <span class="im">import</span> wavelength_calibrator <span class="im">as</span> calibrator</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
@@ -546,7 +574,12 @@ window.Quarto = {
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    grism<span class="op">=</span><span class="dv">7</span>,   <span class="co"># or grism=8</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>run_wavelength_calibration</code> returns <code>{"wavelength", "flux", "error", "sky"}</code> ready for <code>output_saver.save_calibrated_spectrum</code> or direct pass-through to <code>flux_calibrator</code>.</p>
+<p>Optional tuning arguments on <code>run_wavelength_calibration</code> include <code>recal_method="p3"</code>, <code>use_phase_xcorr=False</code>, <code>upsample_factor=10</code>, and <code>Reg=0</code>.</p>
+<p>It returns a dictionary containing six keys—<code>{"wavelength", "flux", "error", "sky", "flux_scale", "arc_aligned"}</code>—ready for <code>output_saver.save_calibrated_spectrum</code> or direct pass-through to <code>flux_calibrator</code>:</p>
+<ul>
+<li><strong><code>"flux_scale"</code>:</strong> Fitted multiplicative lamp-matching factor scaling tonight’s arc flux level onto the master arc. This is purely an arc diagnostic and is <strong>never</strong> applied to the science <code>flux</code> array. It evaluates to <code>NaN</code> when no master arc exists, when an arc is non-finite or zero-variance, or when a fitted scale is non-positive (<span class="math inline">\(\le 0\)</span>).</li>
+<li><strong><code>"arc_aligned"</code>:</strong> Median-subtracted night arc resampled onto the master-arc pixel grid (<code>q = pix - effective_shift</code>) and scaled by <code>flux_scale</code> for diagnostic verification overlays (unscaled by <code>1.0</code> if <code>flux_scale</code> is non-finite or <span class="math inline">\(\le 0\)</span>; <code>NaN</code> outside the night arc’s pixel coverage or if <code>q</code> is non-monotonic).</li>
+</ul>
 <hr>
 </section>
 </section>

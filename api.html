@@ -616,22 +616,62 @@ window.Quarto = {
 <tr class="even">
 <td><code>calculate_nightly_shift</code></td>
 <td><code>calculate_nightly_shift(ref_arc_flux, night_arc_flux, plot=False, grism=None, plot_dir='plots', plot_prefix=None)</code></td>
-<td>Integer/float pixel flexure shift from arc cross-correlation</td>
+<td>Integer pixel lag flexure shift from arc cross-correlation (<code>0</code> with <code>RuntimeWarning</code> on degenerate inputs)</td>
 </tr>
 <tr class="odd">
+<td><code>calculate_pixshift_with_phase_cross_correlation</code></td>
+<td><code>calculate_pixshift_with_phase_cross_correlation(shifted_spec, reference_spec, upsample_factor=10)</code></td>
+<td>Sub-pixel shift (<code>float</code>) via phase cross-correlation (parabolic fallback if <code>scikit-image</code> is unavailable)</td>
+</tr>
+<tr class="even">
 <td><code>load_wavelength_reference</code></td>
 <td><code>load_wavelength_reference(file_path, order=3)</code></td>
 <td>Polynomial coefficients array fitted to pixel-wavelength pairs</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>calibrate_wavelengths</code></td>
 <td><code>calibrate_wavelengths(pixel_array, ref_trace_poly, pixel_shift)</code></td>
 <td>1D calibrated wavelength array (<span class="math inline">\(\text{\AA}\)</span>)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>run_wavelength_calibration</code></td>
-<td><code>run_wavelength_calibration(night_flux_dict, grism=8, json_ref_path=None, ref_arc_flux_path=None, plot=True, plot_dir='plots', plot_prefix=None)</code></td>
-<td><code>dict</code>: <code>{"wavelength", "flux", "error", "sky"}</code></td>
+<td><code>run_wavelength_calibration(night_flux_dict, grism=8, json_ref_path=None, ref_arc_flux_path=None, plot=True, plot_dir='plots', plot_prefix=None, recal_method='p3', use_phase_xcorr=False, upsample_factor=10, Reg=0)</code></td>
+<td><code>dict</code>: <code>{"wavelength", "flux", "error", "sky", "flux_scale", "arc_aligned"}</code></td>
+</tr>
+<tr class="odd">
+<td><code>ReCalibrateDispersionSolution</code></td>
+<td><code>ReCalibrateDispersionSolution(SpectrumY, RefSpectrum, method='p3', initial_guess=None, sigma=None, cov=False, Reg=0, defaultParamDic=None, scalepixel=True, fit_flux_scale=True)</code></td>
+<td>Fitted parameter vector (leading flux scale at index <code>0</code> when <code>fit_flux_scale=True</code>), or <code>(params, cov_matrix)</code> when <code>cov=True</code></td>
+</tr>
+<tr class="even">
+<td><code>scale_interval_m1top1</code></td>
+<td><code>scale_interval_m1top1(x, a, b, inverse_scale=False)</code></td>
+<td>Scalar or array mapped linearly between <code>[a, b]</code> and <code>[-1, 1]</code></td>
+</tr>
+<tr class="odd">
+<td><code>LCTransformMatrixP</code></td>
+<td><code>LCTransformMatrixP(p, deg=6)</code></td>
+<td><code>(deg + 1, deg + 1)</code> Legendre shift matrix for <span class="math inline">\(x \rightarrow x + p\)</span></td>
+</tr>
+<tr class="even">
+<td><code>TransformLegendreCoeffs</code></td>
+<td><code>TransformLegendreCoeffs(LC, PVWdic, normP=False)</code></td>
+<td>Transformed 1D Legendre coefficient vector</td>
+</tr>
+<tr class="odd">
+<td><code>update_coeffs_with_defaults</code></td>
+<td><code>update_coeffs_with_defaults(coeffs, defaultParamDic=None)</code></td>
+<td>Merged PVW parameter <code>dict</code> without mutating inputs</td>
+</tr>
+<tr class="even">
+<td><code>transformed_spectrum</code></td>
+<td><code>transformed_spectrum(FluxSpec, *params, **kwargs)</code></td>
+<td>Resampled 1D spectrum (<code>method='p'</code> / <code>'c'</code> / <code>'v'</code> / <code>'x'</code>, <code>scalepixel=True</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>errorfunc_tominimise</code></td>
+<td><code>errorfunc_tominimise(params, SpectrumY, RefSpectrum, sigma=None, Reg=0.0, defaultParamDic=None, **kwargs)</code></td>
+<td>Weighted residual vector for regularized Legendre dispersion fitting (<code>fit_flux_scale=True</code> default: <code>params[0]</code> is flux scale)</td>
 </tr>
 </tbody>
 </table>
@@ -654,62 +694,78 @@ window.Quarto = {
 </thead>
 <tbody>
 <tr class="odd">
+<td><code>list_calspec_standards</code></td>
+<td><code>list_calspec_standards()</code></td>
+<td>Sorted list of <code>*.fits</code> filenames currently in <code>CALSPEC_DIR</code></td>
+</tr>
+<tr class="even">
+<td><code>resolve_calspec_fits</code></td>
+<td><code>resolve_calspec_fits(standard=None)</code></td>
+<td>Resolved <code>Path</code> for alias (<code>"Feige 34"</code>, <code>"feige66"</code>, <code>"feige110"</code>), filename in <code>calspec/</code>, or local path (<code>DEFAULT_CALSPEC_FITS</code> if <code>None</code>; raises <code>FileNotFoundError</code> with <code>CALSPEC_ARCHIVE_URL</code> if missing)</td>
+</tr>
+<tr class="odd">
+<td><code>select_calspec_standard</code></td>
+<td><code>select_calspec_standard()</code></td>
+<td>Interactive CLI prompt returning selected <code>Path</code> in <code>CALSPEC_DIR</code> (or raises <code>FileNotFoundError</code> with <code>CALSPEC_ARCHIVE_URL</code>)</td>
+</tr>
+<tr class="even">
 <td><code>mag2flux</code></td>
 <td><code>mag2flux(mag, mag_err, band)</code></td>
 <td><code>(flux, flux_err, wavelength_A)</code> in <span class="math inline">\(10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>load_extinction_file</code></td>
 <td><code>load_extinction_file(filepath)</code></td>
 <td><code>(wave_ext, mag_ext)</code> sorted extinction arrays</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>estimate_airmass</code></td>
 <td><code>estimate_airmass(ra_deg, dec_deg, t_start, exptime=0.0, site=None)</code></td>
 <td><code>dict</code>: <code>{"airmass", "x_start", "x_mid", "x_end", "alt_mid"}</code> (Pickering 2002 + Stetson)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>resolve_airmass</code></td>
 <td><code>resolve_airmass(header, interactive=False, site=None, label='spectrum')</code></td>
 <td><code>(airmass_or_None, source)</code> (<code>HEADER</code> / <code>ESTIMATED</code> / <code>USER</code> / <code>UNAVAILABLE</code>)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>apply_atmospheric_extinction</code></td>
 <td><code>apply_atmospheric_extinction(wavelength, flux, error, sky, header, ext_file, airmass=None, interactive=False, site=None)</code></td>
 <td><code>(flux, error, sky)</code> corrected to airmass <span class="math inline">\(X = 0\)</span></td>
 </tr>
-<tr class="even">
-<td><code>build_instrument_response</code></td>
-<td><code>build_instrument_response(std_input, calspec_fits_path=DEFAULT_CALSPEC_FITS, ext_file=DEFAULT_EXT_FILE, grism=None, mask_ranges=None, poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION, normalize_response=True, plot=True, airmass=None, exptime=None, interactive=False, site=None, plot_dir='plots', plot_prefix=None)</code></td>
-<td><code>dict</code> containing <code>"response_poly"</code>, <code>"response_curve"</code>, <code>"fit_range"</code>, <code>"grism"</code>, <code>"mask_ranges"</code>, <code>"std_airmass"</code>, etc.</td>
-</tr>
 <tr class="odd">
+<td><code>build_instrument_response</code></td>
+<td><code>build_instrument_response(std_input, calspec_fits_path=None, ext_file=DEFAULT_EXT_FILE, grism=None, mask_ranges=None, poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION, normalize_response=True, plot=True, airmass=None, exptime=None, interactive=False, site=None, plot_dir='plots', plot_prefix=None, calspec_fits=None)</code></td>
+<td><code>dict</code> containing <code>"response_poly"</code>, <code>"response_curve"</code>, <code>"fit_range"</code>, <code>"grism"</code>, <code>"mask_ranges"</code>, <code>"std_airmass"</code>, etc. (<code>calspec_fits</code> and <code>calspec_fits_path</code> are mutually exclusive; when omitted, <code>interactive=True</code> calls <code>select_calspec_standard()</code> while <code>interactive=False</code> resolves <code>DEFAULT_CALSPEC_FITS</code>)</td>
+</tr>
+<tr class="even">
 <td><code>apply_response_correction</code></td>
 <td><code>apply_response_correction(sci_input, resp_dict, raw_sci_file=None, plot=True, airmass=None, exptime=None, interactive=None, site=None, plot_dir='plots', plot_prefix=None)</code></td>
 <td><code>dict</code> containing corrected <code>"wavelength"</code>, <code>"flux"</code>, <code>"error"</code>, <code>"sky"</code>, <code>"quality"</code>, <code>"header"</code>, <code>"response_curve"</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>calibrate_flux_with_photometry</code></td>
 <td><code>calibrate_flux_with_photometry(respc_dict, bands, mags, mag_errs=None, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)</code></td>
 <td><code>dict</code> scaled to <span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> (<code>"scale_array"</code>, <code>"bands_used"</code>, <code>"scale_mode"</code>, <code>"phot_rel_err"</code>)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>get_photometry</code></td>
 <td><code>get_photometry(photometry=None, interactive=False)</code></td>
 <td><code>(bands, mags, mag_errs)</code> or <code>None</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>finalize_flux_calibration</code></td>
 <td><code>finalize_flux_calibration(respc_result, photometry=None, interactive=False, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)</code></td>
 <td>Final <code>dict</code> (<code>absolute_calibration=True/False</code>, updated <code>header</code> copy with <code>CALMODE</code>)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>save_flux_calibrated_spectrum</code></td>
 <td><code>save_flux_calibrated_spectrum(result, output_file, reduced_by='spectrotools')</code></td>
 <td>Output FITS path written with 6-column <code>SPECTRUM</code> table</td>
 </tr>
 </tbody>
 </table>
+<p><strong>Key <code>flux_calibrator</code> constants:</strong> <code>CALSPEC_DIR</code> (<code>calspec/</code> directory), <code>CALSPEC_ARCHIVE_URL</code> (<code>"https://archive.stsci.edu/hlsps/reference-atlases/cdbs/current_calspec/"</code>), <code>AVAILABLE_CALSPEC_STANDARDS</code> (<code>"feige34"</code>, <code>"feige66"</code>, <code>"feige110"</code>), and <code>DEFAULT_CALSPEC_FITS</code> (<code>calspec/feige34_stis_006.fits</code>).</p>
 <hr>
 </section>
 <section id="spectrotools.output_saver" class="level2">

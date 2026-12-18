@@ -454,6 +454,7 @@ window.Quarto = {
   <li><a href="#instrument-response-curve-build_instrument_response-apply_response_correction" id="toc-instrument-response-curve-build_instrument_response-apply_response_correction" class="nav-link" data-scroll-target="#instrument-response-curve-build_instrument_response-apply_response_correction">2. Instrument Response Curve (<code>build_instrument_response</code> &amp; <code>apply_response_correction</code>)</a>
   <ul class="collapse">
   <li><a href="#calspec-standards-resolution-degradation" id="toc-calspec-standards-resolution-degradation" class="nav-link" data-scroll-target="#calspec-standards-resolution-degradation">CALSPEC Standards &amp; Resolution Degradation</a></li>
+  <li><a href="#standard-star-selection-stsci-archive-fallback" id="toc-standard-star-selection-stsci-archive-fallback" class="nav-link" data-scroll-target="#standard-star-selection-stsci-archive-fallback">Standard-Star Selection &amp; STScI Archive Fallback</a></li>
   <li><a href="#telluric-masking-continuum-fitting" id="toc-telluric-masking-continuum-fitting" class="nav-link" data-scroll-target="#telluric-masking-continuum-fitting">Telluric Masking &amp; Continuum Fitting</a></li>
   <li><a href="#applying-response-correction-apply_response_correction" id="toc-applying-response-correction-apply_response_correction" class="nav-link" data-scroll-target="#applying-response-correction-apply_response_correction">Applying Response Correction (<code>apply_response_correction</code>)</a></li>
   </ul></li>
@@ -542,12 +543,40 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="instrument-response-curve-build_instrument_response-apply_response_correction">2. Instrument Response Curve (<code>build_instrument_response</code> &amp; <code>apply_response_correction</code>)</h2>
 <section id="calspec-standards-resolution-degradation" class="level3">
 <h3 class="anchored" data-anchor-id="calspec-standards-resolution-degradation">CALSPEC Standards &amp; Resolution Degradation</h3>
-<p>Two Hubble Space Telescope STIS/NICMOS CALSPEC spectrophotometric standards are bundled in <code>calspec/</code> (read from HDU 1 <code>BinTableHDU</code> <code>WAVELENGTH</code> and <code>FLUX</code> columns):</p>
+<p>Three Hubble Space Telescope STIS/NICMOS CALSPEC spectrophotometric standards are registered in <code>AVAILABLE_CALSPEC_STANDARDS</code> inside <code>CALSPEC_DIR</code> (<code>calspec/</code>, read from HDU 1 <code>BinTableHDU</code> <code>WAVELENGTH</code> and <code>FLUX</code> columns):</p>
 <ul>
-<li><code>calspec/feige34_stis_006.fits</code> (<code>DEFAULT_CALSPEC_FITS</code>)</li>
-<li><code>calspec/feige110_stisnic_008.fits</code></li>
+<li><code>"feige34"</code> <span class="math inline">\(\rightarrow\)</span> <code>calspec/feige34_stis_006.fits</code> (<code>DEFAULT_CALSPEC_FITS</code>)</li>
+<li><code>"feige66"</code> <span class="math inline">\(\rightarrow\)</span> <code>calspec/feige66_002.fits</code></li>
+<li><code>"feige110"</code> <span class="math inline">\(\rightarrow\)</span> <code>calspec/feige110_stisnic_008.fits</code></li>
 </ul>
 <p>Because space-based CALSPEC templates resolve sharp stellar Balmer and metal absorption lines much more narrowly than HFOSC’s low-resolution grisms, dividing an HFOSC standard-star spectrum directly by an un-degraded reference creates spurious P-Cygni-like spikes in the response curve across every stellar line. To match HFOSC’s resolving power (<span class="math inline">\(R = \lambda / \mathrm{FWHM} = 1200\)</span>, <code>HFOSC_RESOLUTION</code>), <code>_degrade_to_resolution</code> extracts the overlapping reference range (<span class="math inline">\([0.97\,\lambda_{\min},\; 1.03\,\lambda_{\max}]\)</span>), resamples the CALSPEC flux onto a uniform logarithmic wavelength grid (<span class="math inline">\(\ln \lambda\)</span>, where constant <span class="math inline">\(R\)</span> corresponds to a constant Gaussian kernel width <span class="math inline">\(\sigma_{\ln \lambda} = (R \cdot 2.354820045)^{-1}\)</span>), and convolves with a 1D Gaussian (<code>gaussian_filter1d</code>) before interpolating onto the standard star’s dispersion grid.</p>
+</section>
+<section id="standard-star-selection-stsci-archive-fallback" class="level3">
+<h3 class="anchored" data-anchor-id="standard-star-selection-stsci-archive-fallback">Standard-Star Selection &amp; STScI Archive Fallback</h3>
+<p>Three helpers manage bundled and custom CALSPEC templates in <code>calspec/</code>:</p>
+<ul>
+<li><code>list_calspec_standards()</code>: Returns a sorted list of <code>*.fits</code> filenames currently present in <code>CALSPEC_DIR</code>.</li>
+<li><code>resolve_calspec_fits(standard=None)</code>: Resolves <code>None</code> to <code>DEFAULT_CALSPEC_FITS</code> (<code>feige34_stis_006.fits</code>), or accepts case-, space-, hyphen-, and underscore-insensitive aliases (<code>"Feige 34"</code>, <code>"feige66"</code>, <code>"feige110"</code>), filenames inside <code>calspec/</code>, or any valid local FITS path. If missing, it raises <code>FileNotFoundError</code> listing built-in aliases, bundled files, and download instructions for <code>CALSPEC_ARCHIVE_URL</code> (<code>https://archive.stsci.edu/hlsps/reference-atlases/cdbs/current_calspec/</code>).</li>
+<li><code>select_calspec_standard()</code>: Prints a numbered menu of <code>*.fits</code> templates in <code>CALSPEC_DIR</code> plus option <code>[0]</code> (unlisted standard, instructing the user to download from <code>CALSPEC_ARCHIVE_URL</code>, place the file in <code>calspec/</code>, and re-run) and prompts on stdin.</li>
+</ul>
+<p>In <code>build_instrument_response()</code>, standard resolution honors <code>calspec_fits</code>, <code>calspec_fits_path</code> (mutually exclusive), and <code>interactive</code>:</p>
+<ul>
+<li><strong>Explicit selection:</strong> Passing <code>calspec_fits</code> (or <code>calspec_fits_path</code>) bypasses prompting and resolves aliases, <code>calspec/</code> filenames, or paths via <code>resolve_calspec_fits()</code>.</li>
+<li><strong>Interactive (<code>interactive=True</code>, standard omitted):</strong> Calls <code>select_calspec_standard()</code> so notebook/CLI users can pick from installed <code>calspec/*.fits</code> files interactively.</li>
+<li><strong>Scripted (<code>interactive=False</code>, default, standard omitted):</strong> Resolves cleanly to <code>DEFAULT_CALSPEC_FITS</code> (<code>feige34_stis_006.fits</code>) via <code>resolve_calspec_fits(None)</code> without blocking on stdin.</li>
+</ul>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Non-interactive scripted usage with an explicit standard alias</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>resp <span class="op">=</span> fc.build_instrument_response(</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    std_input<span class="op">=</span><span class="st">"yk100078_wavecalibrated.fits"</span>,</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    calspec_fits<span class="op">=</span><span class="st">"feige110"</span>,   <span class="co"># or "Feige 66", "feige34_stis_006.fits", or custom path</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Interactive Jupyter usage (prompts to choose a bundled standard if omitted)</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>resp_interactive <span class="op">=</span> fc.build_instrument_response(</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    std_input<span class="op">=</span><span class="st">"yk100078_wavecalibrated.fits"</span>,</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="telluric-masking-continuum-fitting" class="level3">
 <h3 class="anchored" data-anchor-id="telluric-masking-continuum-fitting">Telluric Masking &amp; Continuum Fitting</h3>
@@ -592,21 +621,21 @@ window.Quarto = {
 <p><code>apply_response_correction</code> corrects the science target for atmospheric extinction at its own airmass (<code>resolve_airmass</code>, <code>require=True</code>), converts <code>flux</code>, <code>error</code>, and <code>sky</code> to count rate (<code>EXPTIME</code>), and divides by <code>response_poly(wave)</code>:</p>
 <p><span class="math display">\[F_{\text{respc}}(\lambda) = \frac{F_{\text{sci,corr}}(\lambda) / t_{\text{exp,sci}}}{R_{\text{poly}}(\lambda)}\]</span></p>
 <p>Wavelengths outside <code>fit_range</code>, pixels where <code>response_poly(wave) &lt;= 1e-12</code>, or non-finite values are explicitly set to <strong><code>NaN</code></strong> and flagged with <strong><code>QUALITY = 1</code></strong>, while all validly calibrated pixels receive <strong><code>QUALITY = 0</code></strong>. Out-of-range edge regions are never silently zero-filled.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> spectrotools <span class="im">import</span> flux_calibrator <span class="im">as</span> fc</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>resp <span class="op">=</span> fc.build_instrument_response(</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    std_input<span class="op">=</span><span class="st">"yk100078_wavecalibrated.fits"</span>,</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    grism<span class="op">=</span><span class="va">None</span>,          <span class="co"># Auto-detects Grism 7 or 8 from FITS header</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>respc <span class="op">=</span> fc.apply_response_correction(</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    sci_input<span class="op">=</span><span class="st">"yj160025_wavecalibrated.fits"</span>,</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    resp_dict<span class="op">=</span>resp,</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> spectrotools <span class="im">import</span> flux_calibrator <span class="im">as</span> fc</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>resp <span class="op">=</span> fc.build_instrument_response(</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    std_input<span class="op">=</span><span class="st">"yk100078_wavecalibrated.fits"</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    grism<span class="op">=</span><span class="va">None</span>,          <span class="co"># Auto-detects Grism 7 or 8 from FITS header</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>respc <span class="op">=</span> fc.apply_response_correction(</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    sci_input<span class="op">=</span><span class="st">"yj160025_wavecalibrated.fits"</span>,</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    resp_dict<span class="op">=</span>resp,</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <hr>
 </section>
 </section>
@@ -726,15 +755,15 @@ window.Quarto = {
 <li><p><strong>Graceful relative fallback (<code>photometry=None</code>):</strong> If no photometry is supplied (and <code>interactive=False</code>, or interactive input is skipped), if all bands fall outside the grism range, or if photometric calibration cannot produce valid positive scale factors, <code>finalize_flux_calibration</code> safely falls back via <code>_stay_relative</code> (<code>absolute_calibration=False</code>, <code>CALMODE = "RELATIVE"</code>), keeping the spectrum on the response-corrected relative <code>counts/s</code> scale so <code>save_flux_calibrated_spectrum</code> writes <code>*_respc.fits</code> cleanly with <code>INST_RESP</code> and <code>QUALITY</code> preserved.</p></li>
 </ul>
 <p>When absolute calibration succeeds, <code>flux</code>, <code>error</code>, and <code>sky</code> are scaled by <span class="math inline">\(10^{4} / S(\lambda)\)</span> into standard <span class="math inline">\(10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}\)</span> units (<code>CALMODE = "ABSOLUTE"</code>, recording <code>PHOTBAND</code>, <code>PHOTMAGS</code>, and <code>PHOTSCAL</code>).</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>final <span class="op">=</span> fc.finalize_flux_calibration(</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    respc_result<span class="op">=</span>respc,</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    photometry<span class="op">=</span>{<span class="st">"V"</span>: (<span class="fl">13.70</span>, <span class="fl">0.02</span>), <span class="st">"R"</span>: (<span class="fl">12.15</span>, <span class="fl">0.02</span>)},</span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    mode<span class="op">=</span><span class="st">"constant"</span>,</span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>suffix <span class="op">=</span> <span class="st">"_fluxcal"</span> <span class="cf">if</span> final[<span class="st">"absolute_calibration"</span>] <span class="cf">else</span> <span class="st">"_respc"</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>fc.save_flux_calibrated_spectrum(final, <span class="ss">f"yj160025_wavecalibrated</span><span class="sc">{</span>suffix<span class="sc">}</span><span class="ss">.fits"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>final <span class="op">=</span> fc.finalize_flux_calibration(</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    respc_result<span class="op">=</span>respc,</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    photometry<span class="op">=</span>{<span class="st">"V"</span>: (<span class="fl">13.70</span>, <span class="fl">0.02</span>), <span class="st">"R"</span>: (<span class="fl">12.15</span>, <span class="fl">0.02</span>)},</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    mode<span class="op">=</span><span class="st">"constant"</span>,</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    plot<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    interactive<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>suffix <span class="op">=</span> <span class="st">"_fluxcal"</span> <span class="cf">if</span> final[<span class="st">"absolute_calibration"</span>] <span class="cf">else</span> <span class="st">"_respc"</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>fc.save_flux_calibrated_spectrum(final, <span class="ss">f"yj160025_wavecalibrated</span><span class="sc">{</span>suffix<span class="sc">}</span><span class="ss">.fits"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <hr>
 </section>
 </section>
