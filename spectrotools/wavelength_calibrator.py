@@ -2,7 +2,6 @@ from pathlib import Path
 import json
 import re
 import warnings
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -189,21 +188,27 @@ def _unpack_params(params):
     return np.asarray(params, dtype=float).ravel()
 
 
+
 def _eval_transformed_coords(n_pixels, param_arr, method="p", scalepixel=True):
-    """Evaluate transformed pixel sampling coordinates for ``'p'``, ``'c'``, ``'v'``, ``'x'``."""
+    """Evaluate transformed pixel sampling coordinates for ``'p'``, ``'c'``, ``'v'``, ``'x'``.
+
+    For ``'p'``/``'c'`` a single parameter is the ``p0``/``c0`` rigid-flexure model
+    (zero offset with a fixed unit slope).  Otherwise ``param_arr`` holds the polynomial
+    coefficients (``np.polyval`` order for ``'p'``, ascending Chebyshev order for ``'c'``).
+    """
     x = np.arange(n_pixels, dtype=float)
-    if method == "p":
+    if method in ("p", "c"):
+        def _map(t):
+            if param_arr.size == 1:
+                return t + float(param_arr[0])
+            if method == "p":
+                return np.polyval(param_arr, t)
+            return _cheb.chebval(t, param_arr)
+
         if scalepixel:
             u = scale_interval_m1top1(x, 0.0, float(n_pixels - 1))
-            u_new = np.polyval(param_arr, u)
-            return scale_interval_m1top1(u_new, 0.0, float(n_pixels - 1), inverse_scale=True)
-        return np.polyval(param_arr, x)
-    if method == "c":
-        if scalepixel:
-            u = scale_interval_m1top1(x, 0.0, float(n_pixels - 1))
-            u_new = _cheb.chebval(u, param_arr)
-            return scale_interval_m1top1(u_new, 0.0, float(n_pixels - 1), inverse_scale=True)
-        return _cheb.chebval(x, param_arr)
+            return scale_interval_m1top1(_map(u), 0.0, float(n_pixels - 1), inverse_scale=True)
+        return _map(x)
     if method == "v":
         if param_arr.size < 1:
             raise ValueError("Method 'v' requires 1 velocity parameter (km/s).")
@@ -277,6 +282,45 @@ def _unpack_legendre_params(params, flags, ldeg, default_dic):
     return update_coeffs_with_defaults(coeffs, base_dic)
 
 
+
+def _split_flux_scale(params, fit_flux_scale):
+    """Split an optimiser vector into ``(flux_scale, geometry_params)``."""
+    p = np.asarray(params, dtype=float).ravel()
+    if fit_flux_scale:
+        return float(p[0]), p[1:]
+    return 1.0, p
+
+
+def _optimal_flux_scale(model, reference, sigma=None, fallback=1.0):
+    """Closed-form weighted least-squares ``s`` minimising ``|reference - s * model|``.
+
+    Returns ``fallback`` when the estimate is degenerate or non-positive (a non-positive scale
+    means the model is badly misaligned and is not a physically meaningful value).
+    """
+    model = np.asarray(model, dtype=float)
+    reference = np.asarray(reference, dtype=float)
+    w = 1.0 if sigma is None else 1.0 / np.asarray(sigma, dtype=float) ** 2
+    den = float(np.sum(w * model * model))
+    if not np.isfinite(den) or den <= 0.0:
+        return fallback
+    s = float(np.sum(w * model * reference)) / den
+    return s if (np.isfinite(s) and s > 0.0) else fallback
+
+
+def _legendre_model(geom, flags, ldeg, scalepixel, u, base_lc, default_dic, normP, spline):
+    """Night spectrum resampled through the Legendre-transformed coordinate map (no flux scale)."""
+    n_pix = np.size(u)
+    pvw = _unpack_legendre_params(geom, flags, ldeg, default_dic)
+    lc_transformed = TransformLegendreCoeffs(base_lc, pvw, normP=normP)
+    u_new = _leg.legval(u, lc_transformed)
+    x_new = (
+        scale_interval_m1top1(u_new, 0.0, float(n_pix - 1), inverse_scale=True)
+        if scalepixel
+        else u_new
+    )
+    return spline(x_new)
+
+
 def errorfunc_tominimise(
     params,
     SpectrumY,
@@ -286,14 +330,22 @@ def errorfunc_tominimise(
     defaultParamDic=None,
     **kwargs,
 ):
-    """Residual vector for regularized Legendre dispersion transform fitting."""
+    """Residual vector for regularized Legendre dispersion transform fitting.
+
+    With ``fit_flux_scale=True`` (default, as in the original recalibrate.py) ``params[0]`` is a
+    multiplicative flux scale applied to ``SpectrumY`` (model = scale * resampled SpectrumY) and the
+    remaining entries are the geometric (p/v/w) parameters.  The regularisation penalty only acts
+    on the geometric parameters, never on the flux scale.
+    """
     ldeg = int(kwargs["ldeg"])
     flags = kwargs.get("flags", "pw")
     scalepixel = bool(kwargs.get("scalepixel", True))
     normP = bool(kwargs.get("normP", False))
+    fit_flux_scale = bool(kwargs.get("fit_flux_scale", True))
+
+    flux_scale, geom = _split_flux_scale(params, fit_flux_scale)
 
     default_copy = dict(defaultParamDic) if defaultParamDic is not None else {}
-    pvw = _unpack_legendre_params(params, flags, ldeg, default_copy)
 
     base_lc = kwargs.get("base_lc")
     if base_lc is None:
@@ -304,8 +356,6 @@ def errorfunc_tominimise(
             if ldeg >= 1:
                 base_lc[1] = 1.0
 
-    lc_transformed = TransformLegendreCoeffs(base_lc, pvw, normP=normP)
-
     ref_arr = np.asarray(RefSpectrum, dtype=float)
     n_pix = ref_arr.size
     u = kwargs.get("u")
@@ -313,20 +363,16 @@ def errorfunc_tominimise(
         x_grid = np.arange(n_pix, dtype=float)
         u = scale_interval_m1top1(x_grid, 0.0, float(n_pix - 1)) if scalepixel else x_grid
 
-    u_new = _leg.legval(u, lc_transformed)
-    x_new = (
-        scale_interval_m1top1(u_new, 0.0, float(n_pix - 1), inverse_scale=True)
-        if scalepixel
-        else u_new
-    )
-
     spline = kwargs.get("_spline")
     if spline is None:
         y_arr = np.asarray(SpectrumY, dtype=float)
         spline = InterpolatedUnivariateSpline(
             np.arange(y_arr.size, dtype=float), y_arr, k=min(3, y_arr.size - 1), ext=3
         )
-    model = spline(x_new)
+
+    model = flux_scale * _legendre_model(
+        geom, flags, ldeg, scalepixel, u, base_lc, default_copy, normP, spline
+    )
 
     sigma_arr = 1.0 if sigma is None else np.asarray(sigma, dtype=float)
     residuals = (ref_arr - model) / sigma_arr
@@ -335,8 +381,8 @@ def errorfunc_tominimise(
     if reg_val > 0.0:
         x0_ref = kwargs.get("reg_ref")
         if x0_ref is None:
-            x0_ref = np.zeros_like(params, dtype=float)
-        penalty = np.sqrt(reg_val) * (np.asarray(params, dtype=float) - x0_ref)
+            x0_ref = np.zeros_like(geom, dtype=float)
+        penalty = np.sqrt(reg_val) * (geom - x0_ref)
         residuals = np.concatenate([residuals, penalty])
 
     return residuals
@@ -393,7 +439,7 @@ def _normalized_xcorr_lags(shifted_spec, reference_spec):
     r = np.asarray(reference_spec, dtype=float)
     s_std = float(np.std(s))
     r_std = float(np.std(r))
-    if s_std <= 0.0 or r_std <= 0.0:
+    if not (np.isfinite(s_std) and np.isfinite(r_std)) or s_std <= 0.0 or r_std <= 0.0:
         return None, None
     s_norm = (s - np.mean(s)) / s_std
     r_norm = (r - np.mean(r)) / r_std
@@ -451,12 +497,19 @@ def _default_guess_for_method(kind, flags, deg, n_pixels, pix_shift=0.0, scalepi
     return np.asarray(vals, dtype=float)
 
 
-def _evaluate_dispersion_mapping(pixels, params, method="p3", defaultParamDic=None, scalepixel=True):
-    """Evaluate the fitted dispersion coordinate transformation on pixel indices."""
+
+def _evaluate_dispersion_mapping(
+    pixels, params, method="p3", defaultParamDic=None, scalepixel=True, has_flux_scale=True
+):
+    """Evaluate the fitted dispersion coordinate transformation on pixel indices.
+
+    ``params`` is the vector returned by :func:`ReCalibrateDispersionSolution`; with
+    ``has_flux_scale=True`` its first entry (the flux scale) is ignored here.
+    """
     pix = np.asarray(pixels, dtype=float)
     n_pix = pix.size
     kind, flags, deg = _parse_recal_method(method)
-    param_arr = np.asarray(params, dtype=float).ravel()
+    _, param_arr = _split_flux_scale(params, has_flux_scale)
 
     if kind in ("p", "c", "v", "x"):
         return _eval_transformed_coords(n_pix, param_arr, method=kind, scalepixel=scalepixel)
@@ -473,6 +526,7 @@ def _evaluate_dispersion_mapping(pixels, params, method="p3", defaultParamDic=No
     return scale_interval_m1top1(u_new, 0.0, float(n_pix - 1), inverse_scale=True) if scalepixel else u_new
 
 
+
 def ReCalibrateDispersionSolution(
     SpectrumY,
     RefSpectrum,
@@ -483,8 +537,22 @@ def ReCalibrateDispersionSolution(
     Reg=0,
     defaultParamDic=None,
     scalepixel=True,
+    fit_flux_scale=True,
 ):
-    """Fit a dispersion transformation aligning ``SpectrumY`` onto ``RefSpectrum``."""
+    """Fit a dispersion transformation (and flux scale) aligning ``SpectrumY`` onto ``RefSpectrum``.
+
+    The model is ``RefSpectrum(x) ~= scale * SpectrumY(f(x))`` where ``f`` is the pixel-coordinate
+    transform selected by ``method`` ('pN', 'cN', 'v', 'x', 'l[p][v][w]N'; ``p0``/``c0`` are
+    pure rigid offsets).
+
+    Returns the optimiser vector.  With ``fit_flux_scale=True`` (default, same layout as the
+    original recalibrate.py) element 0 is the flux scale ``SpectrumY -> RefSpectrum`` and the
+    remaining elements are the geometric parameters.  ``cov=True`` additionally returns the
+    covariance matrix with the same ordering.
+
+    ``initial_guess`` may hold either the geometric parameters only (the flux scale is then
+    seeded in closed form) or the full vector including the flux scale.
+    """
     y_arr = np.asarray(SpectrumY, dtype=float)
     ref_arr = np.asarray(RefSpectrum, dtype=float)
     if y_arr.ndim != 1 or ref_arr.ndim != 1 or y_arr.size != ref_arr.size:
@@ -501,9 +569,18 @@ def ReCalibrateDispersionSolution(
         sigma_arr = None
 
     kind, flags, deg = _parse_recal_method(method)
+    if defaultParamDic is not None and kind != "l":
+        warnings.warn(
+            f"defaultParamDic is only used by Legendre ('l...') methods; ignored for {method!r}.",
+            stacklevel=2,
+        )
     x_grid = np.arange(n_pix, dtype=float)
     spline_y = InterpolatedUnivariateSpline(x_grid, y_arr, k=min(3, n_pix - 1), ext=3)
     default_copy = dict(defaultParamDic) if defaultParamDic is not None else None
+
+    zero_geom = _default_guess_for_method(
+        kind, flags, deg, n_pix, pix_shift=0.0, scalepixel=scalepixel, default_dic=default_copy
+    )
 
     if kind == "l":
         u = scale_interval_m1top1(x_grid, 0.0, float(n_pix - 1)) if scalepixel else x_grid
@@ -519,7 +596,12 @@ def ReCalibrateDispersionSolution(
             "u": u,
             "base_lc": base_lc,
             "_spline": spline_y,
+            "fit_flux_scale": fit_flux_scale,
+            "reg_ref": zero_geom,
         }
+
+        def _geom_model(g):
+            return _legendre_model(g, flags, deg, scalepixel, u, base_lc, default_copy or {}, False, spline_y)
 
         def _obj(prm):
             return errorfunc_tominimise(
@@ -527,24 +609,45 @@ def ReCalibrateDispersionSolution(
                 defaultParamDic=default_copy, **lsq_kwargs
             )
     else:
-        def _obj(prm):
-            model = transformed_spectrum(
-                y_arr, *prm, method=kind, scalepixel=scalepixel, _spline=spline_y
+        def _geom_model(g):
+            return transformed_spectrum(
+                y_arr, *g, method=kind, scalepixel=scalepixel, _spline=spline_y
             )
-            res = ref_arr - model
+
+        def _obj(prm):
+            s, g = _split_flux_scale(prm, fit_flux_scale)
+            res = ref_arr - s * _geom_model(g)
             return res / sigma_arr if sigma_arr is not None else res
 
+    def _with_scale(geom):
+        """Prepend a closed-form flux-scale seed to a geometric guess (if the scale is fitted)."""
+        geom = np.asarray(geom, dtype=float).ravel()
+        if not fit_flux_scale:
+            return geom
+        s0 = _optimal_flux_scale(_geom_model(geom), ref_arr, sigma_arr)
+        return np.concatenate([[s0], geom])
+
+    n_geom = zero_geom.size
     if initial_guess is not None:
-        x0 = np.asarray(initial_guess, dtype=float).ravel()
+        guess = np.asarray(initial_guess, dtype=float).ravel()
+        if guess.size == n_geom:
+            x0 = _with_scale(guess)
+        elif fit_flux_scale and guess.size == n_geom + 1:
+            x0 = guess
+        else:
+            raise ValueError(
+                f"initial_guess has {guess.size} entries; method {method!r} expects {n_geom} "
+                f"geometric parameters" + (" (+1 leading flux scale)." if fit_flux_scale else ".")
+            )
     else:
-        zero_guess = _default_guess_for_method(
-            kind, flags, deg, n_pix, pix_shift=0.0, scalepixel=scalepixel, default_dic=default_copy
-        )
+        zero_guess = _with_scale(zero_geom)
         coarse_shift = _estimate_coarse_shift(y_arr, ref_arr)
         if coarse_shift != 0.0 and kind != "v":
-            shifted_guess = _default_guess_for_method(
-                kind, flags, deg, n_pix, pix_shift=coarse_shift,
-                scalepixel=scalepixel, default_dic=default_copy,
+            shifted_guess = _with_scale(
+                _default_guess_for_method(
+                    kind, flags, deg, n_pix, pix_shift=coarse_shift,
+                    scalepixel=scalepixel, default_dic=default_copy,
+                )
             )
             cost_zero = float(np.sum(_obj(zero_guess) ** 2))
             cost_shifted = float(np.sum(_obj(shifted_guess) ** 2))
@@ -552,20 +655,7 @@ def ReCalibrateDispersionSolution(
         else:
             x0 = zero_guess
 
-    if kind == "l":
-        reg_ref = _default_guess_for_method(
-            kind, flags, deg, n_pix, pix_shift=0.0, scalepixel=scalepixel, default_dic=default_copy
-        )
-        lsq_kwargs["reg_ref"] = reg_ref
-        fitoutput = least_squares(
-            errorfunc_tominimise,
-            x0,
-            args=(y_arr, ref_arr, sigma_arr, Reg, default_copy),
-            kwargs=lsq_kwargs,
-            x_scale="jac",
-        )
-    else:
-        fitoutput = least_squares(_obj, x0, x_scale="jac")
+    fitoutput = least_squares(_obj, x0, x_scale="jac")
 
     if cov:
         return fitoutput.x, _calculate_cov_matrix_from_scipy_lsq(fitoutput)
@@ -585,7 +675,7 @@ def calculate_pixshift_with_phase_cross_correlation(
 
     s_std = float(np.std(shifted))
     r_std = float(np.std(reference))
-    if s_std <= 0.0 or r_std <= 0.0:
+    if not (np.isfinite(s_std) and np.isfinite(r_std)) or s_std <= 0.0 or r_std <= 0.0:
         return 0.0
 
     if _skimage_phase_xcorr is None:
@@ -618,14 +708,17 @@ def calculate_nightly_shift(ref_arc_flux, night_arc_flux, plot=False,
     Cross-correlates tonight's arc with the reference arc to find the pixel shift.
     A positive shift means the night arc is shifted to the right of the reference.
     """
-    ref_norm = (ref_arc_flux - np.mean(ref_arc_flux)) / np.std(ref_arc_flux)
-    night_norm = (night_arc_flux - np.mean(night_arc_flux)) / np.std(night_arc_flux)
+    correlation, lags = _normalized_xcorr_lags(night_arc_flux, ref_arc_flux)
+    if correlation is None:
+        warnings.warn(
+            "calculate_nightly_shift: reference or night arc has zero or non-finite variance; "
+            "cannot cross-correlate, assuming zero shift.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return 0
 
-    correlation = correlate(night_norm, ref_norm, mode="same")
-    lags = correlation_lags(len(night_norm), len(ref_norm), mode="same")
-
-    best_lag_idx = np.argmax(correlation)
-    pixel_shift = lags[best_lag_idx]
+    pixel_shift = lags[int(np.argmax(correlation))]
 
     if plot:
         fig = plt.figure(figsize=(10, 4))
@@ -686,6 +779,44 @@ def calibrate_wavelengths(pixel_array, ref_trace_poly, pixel_shift):
     return wave_solution
 
 
+
+def _baseline_subtract(arr):
+    """Remove the median (arc background) level; keeps the flux scale of the lines intact."""
+    arr = np.asarray(arr, dtype=float)
+    return arr - float(np.median(arr))
+
+
+def _rigid_flux_scale(ref_arc_flux, night_arc_flux, pixel_shift):
+    """Flux scale (night -> reference) after a rigid pixel shift; NaN if it cannot be determined."""
+    ref = np.asarray(ref_arc_flux, dtype=float)
+    night = np.asarray(night_arc_flux, dtype=float)
+    if ref.ndim != 1 or ref.shape != night.shape or ref.size < 4:
+        return float("nan")
+    if not (np.all(np.isfinite(ref)) and np.all(np.isfinite(night))):
+        return float("nan")
+    pix = np.arange(ref.size, dtype=float)
+    spline = InterpolatedUnivariateSpline(pix, _baseline_subtract(night), k=3, ext=3)
+    return _optimal_flux_scale(
+        spline(pix + float(pixel_shift)), _baseline_subtract(ref), fallback=float("nan")
+    )
+
+
+def _align_arc_to_reference(night_arc_flux, pixel_shift, flux_scale=1.0):
+    """Night arc (median-subtracted) resampled onto the reference pixel grid and flux level.
+
+    ``pixel_shift`` is the scalar or per-pixel shift used by :func:`calibrate_wavelengths`
+    (night pixel ``p`` corresponds to reference pixel ``p - shift``).  Pixels falling outside
+    the night arc's coverage are NaN.
+    """
+    night = _baseline_subtract(night_arc_flux)
+    pix = np.arange(night.size, dtype=float)
+    q = pix - np.asarray(pixel_shift, dtype=float)
+    if not np.all(np.diff(q) > 0.0):
+        return np.full_like(night, np.nan)
+    scale = float(flux_scale) if (np.isfinite(flux_scale) and flux_scale > 0.0) else 1.0
+    return scale * np.interp(pix, q, night, left=np.nan, right=np.nan)
+
+
 def _compute_recalibrated_pixel_shift(
     ref_arc_flux,
     night_arc_flux,
@@ -693,21 +824,32 @@ def _compute_recalibrated_pixel_shift(
     recal_method="p3",
     Reg=0,
 ):
-    """Refine a rigid flexure shift into a pixel-dependent shift array using ``ReCalibrateDispersionSolution``."""
+    """Match the night arc to the master arc in pixel *and* flux; return ``(pixel_shift, flux_scale)``.
+
+    ``pixel_shift`` is the scalar or per-pixel shift for :func:`calibrate_wavelengths`;
+    ``flux_scale`` multiplies the night arc to bring it onto the master-arc flux level
+    (NaN if it could not be determined).
+
+    Both arcs are median-subtracted and divided by one *common* factor (conditioning only), so the
+    fitted scale is the true night -> master flux ratio rather than a trivially-unity z-score.
+    """
     ref_arr = np.asarray(ref_arc_flux, dtype=float)
     night_arr = np.asarray(night_arc_flux, dtype=float)
     pixels = np.arange(night_arr.size, dtype=float)
 
     if recal_method is None or ref_arr.size != night_arr.size:
-        return prealign_shift
+        return prealign_shift, _rigid_flux_scale(ref_arr, night_arr, prealign_shift)
+    if not (np.all(np.isfinite(ref_arr)) and np.all(np.isfinite(night_arr))):
+        print("[Wavecal] WARNING: non-finite values in arc spectra; using rigid cross-correlation shift.")
+        return prealign_shift, float("nan")
 
-    ref_std = float(np.std(ref_arr))
-    night_std = float(np.std(night_arr))
-    if ref_std <= 0.0 or night_std <= 0.0:
-        return prealign_shift
-
-    ref_norm = (ref_arr - np.mean(ref_arr)) / ref_std
-    night_norm = (night_arr - np.mean(night_arr)) / night_std
+    ref_b = _baseline_subtract(ref_arr)
+    night_b = _baseline_subtract(night_arr)
+    common = float(np.std(ref_b))
+    if common <= 0.0 or float(np.std(night_b)) <= 0.0:
+        return prealign_shift, _rigid_flux_scale(ref_arr, night_arr, prealign_shift)
+    ref_norm = ref_b / common
+    night_norm = night_b / common
 
     kind, flags, deg = _parse_recal_method(recal_method)
     seed_guess = _default_guess_for_method(
@@ -717,12 +859,20 @@ def _compute_recalibrated_pixel_shift(
         night_norm,
         ref_norm,
         method=recal_method,
-        initial_guess=seed_guess,
+        initial_guess=seed_guess,   # geometry only; the flux-scale seed is computed in closed form
         Reg=Reg,
         scalepixel=True,
+        fit_flux_scale=True,
     )
+    flux_scale = float(recal_params[0])
+    if not np.isfinite(flux_scale) or flux_scale <= 0.0:
+        print(
+            f"[Wavecal] WARNING: Non-positive or non-finite fitted arc flux scale "
+            f"({flux_scale}); falling back to rigid cross-correlation shift."
+        )
+        return prealign_shift, float("nan")
     x_night_mapped = _evaluate_dispersion_mapping(
-        pixels, recal_params, method=recal_method, scalepixel=True
+        pixels, recal_params, method=recal_method, scalepixel=True, has_flux_scale=True
     )
 
     if not np.all(np.isfinite(x_night_mapped)) or not np.all(np.diff(x_night_mapped) > 0.0):
@@ -730,7 +880,7 @@ def _compute_recalibrated_pixel_shift(
             f"[Wavecal] WARNING: {recal_method!r} mapping was non-monotonic; "
             "falling back to rigid cross-correlation shift."
         )
-        return prealign_shift
+        return prealign_shift, _rigid_flux_scale(ref_arr, night_arr, prealign_shift)
 
     # Invert monotonic mapping x_night(x_ref) -> x_ref(x_night) using PCHIP
     # (preserves monotonicity) and validate the resulting inverse grid.
@@ -742,8 +892,8 @@ def _compute_recalibrated_pixel_shift(
             f"[Wavecal] WARNING: Inverted {recal_method!r} mapping was non-monotonic; "
             "falling back to rigid cross-correlation shift."
         )
-        return prealign_shift
-    return pixels - x_ref_for_night
+        return prealign_shift, _rigid_flux_scale(ref_arr, night_arr, prealign_shift)
+    return pixels - x_ref_for_night, flux_scale
 
 
 def run_wavelength_calibration(
@@ -810,7 +960,8 @@ def run_wavelength_calibration(
     else:
         print(f"Calculated instrumental flexure shift: {pixel_shift:+.2f} pixels")
 
-    # 5. Optional full dispersion re-calibration
+    # 5. Optional full dispersion re-calibration (pixel + flux matching to the master arc)
+    flux_scale = float("nan")
     if recal_method is not None and has_ref_arc:
         if len(night_arc_flux) != len(ref_arc_flux) or len(science_flux) != len(night_arc_flux):
             print(
@@ -819,8 +970,9 @@ def run_wavelength_calibration(
                 "using rigid cross-correlation shift."
             )
             effective_shift = prealign_shift
+            flux_scale = _rigid_flux_scale(ref_arc_flux, night_arc_flux, effective_shift)
         else:
-            effective_shift = _compute_recalibrated_pixel_shift(
+            effective_shift, flux_scale = _compute_recalibrated_pixel_shift(
                 ref_arc_flux,
                 night_arc_flux,
                 prealign_shift=prealign_shift,
@@ -835,6 +987,14 @@ def run_wavelength_calibration(
                 )
     else:
         effective_shift = prealign_shift
+        flux_scale = (
+            _rigid_flux_scale(ref_arc_flux, night_arc_flux, effective_shift)
+            if has_ref_arc
+            else float("nan")
+        )
+
+    if np.isfinite(flux_scale):
+        print(f"Arc flux scale (night -> master): {flux_scale:.4f}")
 
     # 6. Generate wavelength vector
     pixels = np.arange(len(science_flux))
@@ -860,9 +1020,15 @@ def run_wavelength_calibration(
         save_diagnostic_plot(fig, "wavecal_spectrum", plot_dir=plot_dir, prefix=prefix)
         plt.show()
 
+    # Night arc brought onto the master-arc pixel grid and flux level (for verification overlays).
+    # NOTE: the flux scale is a lamp-matching quantity; it is NOT applied to the science flux.
+    arc_aligned = _align_arc_to_reference(night_arc_flux, effective_shift, flux_scale)
+
     return {
         "wavelength": wavelengths,
         "flux": science_flux,
         "error": science_err,
         "sky": sky,
+        "flux_scale": flux_scale,
+        "arc_aligned": arc_aligned,
     }
