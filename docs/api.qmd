@@ -54,10 +54,18 @@ Summary of all public functions across the 8 modules exported in `spectrotools._
 | Function | Signature & Key Defaults | Returns |
 | --- | --- | --- |
 | `get_arc_calibration_files` | `get_arc_calibration_files(grism=8, json_ref_path=None, ref_arc_flux_path=None)` | `(Path(json_file), Path(arc_file))` from `calibration/` or overrides |
-| `calculate_nightly_shift` | `calculate_nightly_shift(ref_arc_flux, night_arc_flux, plot=False, grism=None, plot_dir='plots', plot_prefix=None)` | Integer/float pixel flexure shift from arc cross-correlation |
+| `calculate_nightly_shift` | `calculate_nightly_shift(ref_arc_flux, night_arc_flux, plot=False, grism=None, plot_dir='plots', plot_prefix=None)` | Integer pixel lag flexure shift from arc cross-correlation (`0` with `RuntimeWarning` on degenerate inputs) |
+| `calculate_pixshift_with_phase_cross_correlation` | `calculate_pixshift_with_phase_cross_correlation(shifted_spec, reference_spec, upsample_factor=10)` | Sub-pixel shift (`float`) via phase cross-correlation (parabolic fallback if `scikit-image` is unavailable) |
 | `load_wavelength_reference` | `load_wavelength_reference(file_path, order=3)` | Polynomial coefficients array fitted to pixel-wavelength pairs |
 | `calibrate_wavelengths` | `calibrate_wavelengths(pixel_array, ref_trace_poly, pixel_shift)` | 1D calibrated wavelength array ($\text{\AA}$) |
-| `run_wavelength_calibration` | `run_wavelength_calibration(night_flux_dict, grism=8, json_ref_path=None, ref_arc_flux_path=None, plot=True, plot_dir='plots', plot_prefix=None)` | `dict`: `{"wavelength", "flux", "error", "sky"}` |
+| `run_wavelength_calibration` | `run_wavelength_calibration(night_flux_dict, grism=8, json_ref_path=None, ref_arc_flux_path=None, plot=True, plot_dir='plots', plot_prefix=None, recal_method='p3', use_phase_xcorr=False, upsample_factor=10, Reg=0)` | `dict`: `{"wavelength", "flux", "error", "sky", "flux_scale", "arc_aligned"}` |
+| `ReCalibrateDispersionSolution` | `ReCalibrateDispersionSolution(SpectrumY, RefSpectrum, method='p3', initial_guess=None, sigma=None, cov=False, Reg=0, defaultParamDic=None, scalepixel=True, fit_flux_scale=True)` | Fitted parameter vector (leading flux scale at index `0` when `fit_flux_scale=True`), or `(params, cov_matrix)` when `cov=True` |
+| `scale_interval_m1top1` | `scale_interval_m1top1(x, a, b, inverse_scale=False)` | Scalar or array mapped linearly between `[a, b]` and `[-1, 1]` |
+| `LCTransformMatrixP` | `LCTransformMatrixP(p, deg=6)` | `(deg + 1, deg + 1)` Legendre shift matrix for $x \rightarrow x + p$ |
+| `TransformLegendreCoeffs` | `TransformLegendreCoeffs(LC, PVWdic, normP=False)` | Transformed 1D Legendre coefficient vector |
+| `update_coeffs_with_defaults` | `update_coeffs_with_defaults(coeffs, defaultParamDic=None)` | Merged PVW parameter `dict` without mutating inputs |
+| `transformed_spectrum` | `transformed_spectrum(FluxSpec, *params, **kwargs)` | Resampled 1D spectrum (`method='p'` / `'c'` / `'v'` / `'x'`, `scalepixel=True`) |
+| `errorfunc_tominimise` | `errorfunc_tominimise(params, SpectrumY, RefSpectrum, sigma=None, Reg=0.0, defaultParamDic=None, **kwargs)` | Weighted residual vector for regularized Legendre dispersion fitting (`fit_flux_scale=True` default: `params[0]` is flux scale) |
 
 ---
 
@@ -65,17 +73,22 @@ Summary of all public functions across the 8 modules exported in `spectrotools._
 
 | Function | Signature & Key Defaults | Returns |
 | --- | --- | --- |
+| `list_calspec_standards` | `list_calspec_standards()` | Sorted list of `*.fits` filenames currently in `CALSPEC_DIR` |
+| `resolve_calspec_fits` | `resolve_calspec_fits(standard=None)` | Resolved `Path` for alias (`"Feige 34"`, `"feige66"`, `"feige110"`), filename in `calspec/`, or local path (`DEFAULT_CALSPEC_FITS` if `None`; raises `FileNotFoundError` with `CALSPEC_ARCHIVE_URL` if missing) |
+| `select_calspec_standard` | `select_calspec_standard()` | Interactive CLI prompt returning selected `Path` in `CALSPEC_DIR` (or raises `FileNotFoundError` with `CALSPEC_ARCHIVE_URL`) |
 | `mag2flux` | `mag2flux(mag, mag_err, band)` | `(flux, flux_err, wavelength_A)` in $10^{-11}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$ |
 | `load_extinction_file` | `load_extinction_file(filepath)` | `(wave_ext, mag_ext)` sorted extinction arrays |
 | `estimate_airmass` | `estimate_airmass(ra_deg, dec_deg, t_start, exptime=0.0, site=None)` | `dict`: `{"airmass", "x_start", "x_mid", "x_end", "alt_mid"}` (Pickering 2002 + Stetson) |
 | `resolve_airmass` | `resolve_airmass(header, interactive=False, site=None, label='spectrum')` | `(airmass_or_None, source)` (`HEADER` / `ESTIMATED` / `USER` / `UNAVAILABLE`) |
 | `apply_atmospheric_extinction` | `apply_atmospheric_extinction(wavelength, flux, error, sky, header, ext_file, airmass=None, interactive=False, site=None)` | `(flux, error, sky)` corrected to airmass $X = 0$ |
-| `build_instrument_response` | `build_instrument_response(std_input, calspec_fits_path=DEFAULT_CALSPEC_FITS, ext_file=DEFAULT_EXT_FILE, grism=None, mask_ranges=None, poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION, normalize_response=True, plot=True, airmass=None, exptime=None, interactive=False, site=None, plot_dir='plots', plot_prefix=None)` | `dict` containing `"response_poly"`, `"response_curve"`, `"fit_range"`, `"grism"`, `"mask_ranges"`, `"std_airmass"`, etc. |
+| `build_instrument_response` | `build_instrument_response(std_input, calspec_fits_path=None, ext_file=DEFAULT_EXT_FILE, grism=None, mask_ranges=None, poly_deg=10, filter_size=350, resolution=HFOSC_RESOLUTION, normalize_response=True, plot=True, airmass=None, exptime=None, interactive=False, site=None, plot_dir='plots', plot_prefix=None, calspec_fits=None)` | `dict` containing `"response_poly"`, `"response_curve"`, `"fit_range"`, `"grism"`, `"mask_ranges"`, `"std_airmass"`, etc. (`calspec_fits` and `calspec_fits_path` are mutually exclusive; when omitted, `interactive=True` calls `select_calspec_standard()` while `interactive=False` resolves `DEFAULT_CALSPEC_FITS`) |
 | `apply_response_correction` | `apply_response_correction(sci_input, resp_dict, raw_sci_file=None, plot=True, airmass=None, exptime=None, interactive=None, site=None, plot_dir='plots', plot_prefix=None)` | `dict` containing corrected `"wavelength"`, `"flux"`, `"error"`, `"sky"`, `"quality"`, `"header"`, `"response_curve"` |
 | `calibrate_flux_with_photometry` | `calibrate_flux_with_photometry(respc_dict, bands, mags, mag_errs=None, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)` | `dict` scaled to $10^{-15}\ \mathrm{erg\ cm^{-2}\ s^{-1}\ \AA^{-1}}$ (`"scale_array"`, `"bands_used"`, `"scale_mode"`, `"phot_rel_err"`) |
 | `get_photometry` | `get_photometry(photometry=None, interactive=False)` | `(bands, mags, mag_errs)` or `None` |
 | `finalize_flux_calibration` | `finalize_flux_calibration(respc_result, photometry=None, interactive=False, mode='constant', plot=True, continuum_window=350, linear_extrapolate=False, plot_dir='plots', plot_prefix=None)` | Final `dict` (`absolute_calibration=True/False`, updated `header` copy with `CALMODE`) |
 | `save_flux_calibrated_spectrum` | `save_flux_calibrated_spectrum(result, output_file, reduced_by='spectrotools')` | Output FITS path written with 6-column `SPECTRUM` table |
+
+**Key `flux_calibrator` constants:** `CALSPEC_DIR` (`calspec/` directory), `CALSPEC_ARCHIVE_URL` (`"https://archive.stsci.edu/hlsps/reference-atlases/cdbs/current_calspec/"`), `AVAILABLE_CALSPEC_STANDARDS` (`"feige34"`, `"feige66"`, `"feige110"`), and `DEFAULT_CALSPEC_FITS` (`calspec/feige34_stis_006.fits`).
 
 ---
 

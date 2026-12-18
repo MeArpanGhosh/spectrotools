@@ -48,12 +48,42 @@ The resolved airmass and its provenance are recorded in the FITS header keywords
 
 ### CALSPEC Standards & Resolution Degradation
 
-Two Hubble Space Telescope STIS/NICMOS CALSPEC spectrophotometric standards are bundled in `calspec/` (read from HDU 1 `BinTableHDU` `WAVELENGTH` and `FLUX` columns):
+Three Hubble Space Telescope STIS/NICMOS CALSPEC spectrophotometric standards are registered in `AVAILABLE_CALSPEC_STANDARDS` inside `CALSPEC_DIR` (`calspec/`, read from HDU 1 `BinTableHDU` `WAVELENGTH` and `FLUX` columns):
 
-- `calspec/feige34_stis_006.fits` (`DEFAULT_CALSPEC_FITS`)
-- `calspec/feige110_stisnic_008.fits`
+- `"feige34"` $\rightarrow$ `calspec/feige34_stis_006.fits` (`DEFAULT_CALSPEC_FITS`)
+- `"feige66"` $\rightarrow$ `calspec/feige66_002.fits`
+- `"feige110"` $\rightarrow$ `calspec/feige110_stisnic_008.fits`
 
 Because space-based CALSPEC templates resolve sharp stellar Balmer and metal absorption lines much more narrowly than HFOSC's low-resolution grisms, dividing an HFOSC standard-star spectrum directly by an un-degraded reference creates spurious P-Cygni-like spikes in the response curve across every stellar line. To match HFOSC's resolving power ($R = \lambda / \mathrm{FWHM} = 1200$, `HFOSC_RESOLUTION`), `_degrade_to_resolution` extracts the overlapping reference range ($[0.97\,\lambda_{\min},\; 1.03\,\lambda_{\max}]$), resamples the CALSPEC flux onto a uniform logarithmic wavelength grid ($\ln \lambda$, where constant $R$ corresponds to a constant Gaussian kernel width $\sigma_{\ln \lambda} = (R \cdot 2.354820045)^{-1}$), and convolves with a 1D Gaussian (`gaussian_filter1d`) before interpolating onto the standard star's dispersion grid.
+
+### Standard-Star Selection & STScI Archive Fallback
+
+Three helpers manage bundled and custom CALSPEC templates in `calspec/`:
+
+- `list_calspec_standards()`: Returns a sorted list of `*.fits` filenames currently present in `CALSPEC_DIR`.
+- `resolve_calspec_fits(standard=None)`: Resolves `None` to `DEFAULT_CALSPEC_FITS` (`feige34_stis_006.fits`), or accepts case-, space-, hyphen-, and underscore-insensitive aliases (`"Feige 34"`, `"feige66"`, `"feige110"`), filenames inside `calspec/`, or any valid local FITS path. If missing, it raises `FileNotFoundError` listing built-in aliases, bundled files, and download instructions for `CALSPEC_ARCHIVE_URL` (`https://archive.stsci.edu/hlsps/reference-atlases/cdbs/current_calspec/`).
+- `select_calspec_standard()`: Prints a numbered menu of `*.fits` templates in `CALSPEC_DIR` plus option `[0]` (unlisted standard, instructing the user to download from `CALSPEC_ARCHIVE_URL`, place the file in `calspec/`, and re-run) and prompts on stdin.
+
+In `build_instrument_response()`, standard resolution honors `calspec_fits`, `calspec_fits_path` (mutually exclusive), and `interactive`:
+
+- **Explicit selection:** Passing `calspec_fits` (or `calspec_fits_path`) bypasses prompting and resolves aliases, `calspec/` filenames, or paths via `resolve_calspec_fits()`.
+- **Interactive (`interactive=True`, standard omitted):** Calls `select_calspec_standard()` so notebook/CLI users can pick from installed `calspec/*.fits` files interactively.
+- **Scripted (`interactive=False`, default, standard omitted):** Resolves cleanly to `DEFAULT_CALSPEC_FITS` (`feige34_stis_006.fits`) via `resolve_calspec_fits(None)` without blocking on stdin.
+
+```python
+# Non-interactive scripted usage with an explicit standard alias
+resp = fc.build_instrument_response(
+    std_input="yk100078_wavecalibrated.fits",
+    calspec_fits="feige110",   # or "Feige 66", "feige34_stis_006.fits", or custom path
+    interactive=False,
+)
+
+# Interactive Jupyter usage (prompts to choose a bundled standard if omitted)
+resp_interactive = fc.build_instrument_response(
+    std_input="yk100078_wavecalibrated.fits",
+    interactive=True,
+)
+```
 
 ### Telluric Masking & Continuum Fitting
 

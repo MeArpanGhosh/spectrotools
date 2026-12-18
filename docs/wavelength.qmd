@@ -25,12 +25,27 @@ Reads `pixels` and `wavelength` arrays from the JSON line map, fits a polynomial
 ### 2. Cross-Correlation Flexure Shift (`calculate_nightly_shift`)
 Z-score normalizes both the reference arc profile and tonight's extracted arc profile, computes full cross-correlation (`scipy.signal.correlate(..., mode="same")`) across pixel lags (`correlation_lags`), and selects the peak lag `pixel_shift`:
 
-- A positive `pixel_shift` indicates tonight's arc is shifted toward larger pixel indices relative to the reference template.
+- **Positive-shift convention:** A positive shift indicates tonight's arc is shifted right (toward larger pixel indices) relative to the master reference template.
+- **Optional sub-pixel pre-alignment (`use_phase_xcorr=True`):** Refines the initial shift to sub-pixel precision with `calculate_pixshift_with_phase_cross_correlation(..., upsample_factor=10)`, using `skimage.registration.phase_cross_correlation` when installed and falling back cleanly (with an `ImportWarning`) to parabolic peak refinement around the integer cross-correlation lag otherwise.
 
-### 3. Flexure-Corrected Wavelength Mapping (`calibrate_wavelengths`)
-Evaluates the reference polynomial at shifted pixel coordinates:
+### 3. Non-Interactive Dispersion Re-Calibration (`ReCalibrateDispersionSolution`)
+By default (`recal_method="p3"`), `run_wavelength_calibration` refines the initial rigid shift by fitting both a smooth geometric pixel transformation and a lamp flux-scale factor matching tonight's baseline-subtracted arc onto the master arc (`RefSpectrum(x) ≈ flux_scale * SpectrumY(f(x))`). Set `recal_method=None` to skip this refinement and use only the rigid cross-correlation shift.
 
-$$\lambda(x) = P_{\text{ref}}(x - \text{pixel\_shift})$$
+Supported `recal_method` models include:
+
+- **`"pN"` / `"cN"`:** Power-law or Chebyshev polynomial coordinate warps of degree `N` (normalized to $[-1, 1]$ when `scalepixel=True`; `"p0"` and `"c0"` represent rigid offsets with unit slope).
+- **`"v"` and `"x"`:** Pure velocity stretch ($1 + v/c$) and combined velocity stretch plus pixel shift.
+- **`"l[p][v][w]N"`:** Regularized Legendre coefficient transformations parameterized by shift `p`, velocity stretch `v`, and polynomial warp `w` of degree `N`, optionally regularized via `Reg` (`Reg=0` by default).
+
+::: {.callout-note title="Parameter Vector Layout & Safety Fallbacks"}
+- **`fit_flux_scale` / `has_flux_scale` default:** `ReCalibrateDispersionSolution()` and `_evaluate_dispersion_mapping()` both default to `fit_flux_scale=True` and `has_flux_scale=True`, placing the fitted multiplicative lamp scale at index `0` and the geometric parameters afterward. Pass `False` when working with geometry-only parameter vectors.
+- **Monotonicity & array-length guards:** `_compute_recalibrated_pixel_shift()` verifies forward monotonicity of the fitted mapping, inverts it via `PchipInterpolator` (and validates inverse monotonicity) before computing per-pixel shifts. If the mapping is non-monotonic, the master arc is missing, arcs contain non-finite/degenerate values, or array lengths differ (e.g., a trimmed science spectrum paired with a full-length arc), the pipeline warns and falls back cleanly to the rigid cross-correlation shift.
+:::
+
+### 4. Flexure-Corrected Wavelength Mapping (`calibrate_wavelengths`)
+Evaluates the reference polynomial at shifted pixel coordinates (using scalar or per-pixel `effective_shift`):
+
+$$\lambda(x) = P_{\text{ref}}(x - \text{effective\_shift})$$
 
 and prints a dispersion summary table including pixel range, wavelength coverage, mean dispersion, and min/max dispersion ($\text{\AA/pixel}$).
 
@@ -44,7 +59,12 @@ calibrated = calibrator.run_wavelength_calibration(
 )
 ```
 
-`run_wavelength_calibration` returns `{"wavelength", "flux", "error", "sky"}` ready for `output_saver.save_calibrated_spectrum` or direct pass-through to `flux_calibrator`.
+Optional tuning arguments on `run_wavelength_calibration` include `recal_method="p3"`, `use_phase_xcorr=False`, `upsample_factor=10`, and `Reg=0`.
+
+It returns a dictionary containing six keys—`{"wavelength", "flux", "error", "sky", "flux_scale", "arc_aligned"}`—ready for `output_saver.save_calibrated_spectrum` or direct pass-through to `flux_calibrator`:
+
+- **`"flux_scale"`:** Fitted multiplicative lamp-matching factor scaling tonight's arc flux level onto the master arc. This is purely an arc diagnostic and is **never** applied to the science `flux` array. It evaluates to `NaN` when no master arc exists, when an arc is non-finite or zero-variance, or when a fitted scale is non-positive ($\le 0$).
+- **`"arc_aligned"`:** Median-subtracted night arc resampled onto the master-arc pixel grid (`q = pix - effective_shift`) and scaled by `flux_scale` for diagnostic verification overlays (unscaled by `1.0` if `flux_scale` is non-finite or $\le 0$; `NaN` outside the night arc's pixel coverage or if `q` is non-monotonic).
 
 ---
 
