@@ -144,6 +144,63 @@ def resolve_calspec_fits(standard=None):
         f"  place it inside {CALSPEC_DIR}, and re-run with the filename or file path."
     )
 
+
+def select_calspec_standard():
+    """Display available CALSPEC FITS files in ``CALSPEC_DIR`` and prompt the user to choose one."""
+    available_files = list_calspec_standards()
+
+    print("\n--- Available CALSPEC Standards ---")
+    print(f"Directory: {CALSPEC_DIR}")
+    if not available_files:
+        raise FileNotFoundError(
+            f"No CALSPEC FITS files found in {CALSPEC_DIR}.\n"
+            f"Please download your standard star FITS file from:\n"
+            f"  {CALSPEC_ARCHIVE_URL}\n"
+            f"save it into {CALSPEC_DIR}, and re-run this task."
+        )
+
+    for idx, fname in enumerate(available_files, start=1):
+        print(f"  [{idx}] {fname}")
+    print("  [0] My standard star is not listed")
+
+    while True:
+        try:
+            choice = input(
+                f"Select standard star [1-{len(available_files)}] (or 0 if not listed, "
+                "or type an alias/filename): "
+            ).strip()
+        except EOFError:
+            raise FileNotFoundError(
+                "No CALSPEC standard selected (non-interactive input). "
+                "Pass calspec_fits=... explicitly."
+            )
+
+        if choice == "0" or choice.lower() in ("none", "other", "n", "no"):
+            raise FileNotFoundError(
+                f"Standard star not available in {CALSPEC_DIR}.\n"
+                f"Please download the required CALSPEC FITS file from:\n"
+                f"  {CALSPEC_ARCHIVE_URL}\n"
+                f"place it in {CALSPEC_DIR}, and re-run this task."
+            )
+
+        if choice.isdigit():
+            idx = int(choice)
+            if 1 <= idx <= len(available_files):
+                return CALSPEC_DIR / available_files[idx - 1]
+            print(f"  Please enter a number between 0 and {len(available_files)}.")
+            continue
+
+        if not choice:
+            print("  Please enter a selection number, alias, or filename.")
+            continue
+
+        # Allow typing an alias (e.g. "Feige 34"), filename, or path directly;
+        # if not found, resolve_calspec_fits raises FileNotFoundError with the download link.
+        return resolve_calspec_fits(choice) 
+
+
+
+
 def _ab_pivot_wavelength(zp_flam_1e11):
     """Wavelength (A) at which the AB zero point f_nu equals the given f_lambda,
     i.e. the filter's pivot wavelength."""
@@ -568,7 +625,11 @@ def build_instrument_response(
         raise ValueError("Pass either 'calspec_fits' or 'calspec_fits_path', not both.")
 
     calspec_spec = calspec_fits if calspec_fits is not None else calspec_fits_path
-    calspec_path = resolve_calspec_fits(calspec_spec)
+    calspec_path = (
+        select_calspec_standard()
+        if calspec_spec is None and interactive
+        else resolve_calspec_fits(calspec_spec)
+    )
     print(f"  Using CALSPEC standard: {calspec_path.name}")
 
     cal_wav, std_flux, std_err, std_sky, std_hdr = _load_spectrum_input(std_input)
