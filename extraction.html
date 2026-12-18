@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-08321766520ca4e8cde501757bbf4c28.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-4f50201bbf80be6b23bfe15838b882cb.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-08321766520ca4e8cde501757bbf4c28.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-3a82c54834d395cfebaa3b723f0e74b2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c63ec6135662a063c1dac6855a6ddc73.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-3a82c54834d395cfebaa3b723f0e74b2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -524,6 +524,24 @@ window.Quarto = {
 <li><strong>Column-wise centroid sampling:</strong> Stepping across the dispersion axis at intervals of <code>step = max(20, ncol // 20)</code> columns, the routine inspects a bounded spatial slice within <code>±search_window</code> (<code>20</code> pixels) around <code>global_center</code> (clipped to detector bounds) and records the local peak row at each sampled column. Restricting the search window prevents nearby field stars or detector-edge artifacts from hijacking the trace.</li>
 <li><strong>Outlier rejection &amp; polynomial curvature fit:</strong> Because throughput falls toward the blue/red edges of a grism—where sky residuals or low S/N can pull individual column maxima off the continuum—<code>find_trace</code> smooths the sampled peak coordinates with a 13-point 1D median filter (<code>scipy.ndimage.median_filter(..., size=13)</code>) and rejects outliers deviating by <span class="math inline">\(\ge 5\ \mathrm{pixels}\)</span> (<code>|y - y_med| &lt; 5</code>). Using the surviving centroids (requiring at least <code>order + 1</code> points), it fits a smooth polynomial trace (<code>np.polyfit</code> / <code>np.poly1d</code>, default <code>order=3</code>, cubic): <span class="math display">\[y_{\text{trace}}(\lambda) = \sum_{k=0}^{\text{order}} c_k\, \lambda^k\]</span> which models optical camera curvature, grism tilt, and sub-pixel drift across the full detector.</li>
 </ol>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Why Trace Fitting Is Non-Interactive by Default
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><code>find_trace</code> fits the spectral trace automatically without requiring interactive GUI point-and-click selection for three reasons:</p>
+<ul>
+<li><strong>Outlier immunity:</strong> Sampling dispersion columns at intervals of <code>step = max(20, ncol // 20)</code> (<span class="math inline">\(\ge 20\)</span> columns) and filtering centroids with a 13-point median filter (<code>|y - y_med| &lt; 5</code> pixels) before polynomial fitting rejects isolated cosmic-ray residuals, bad columns, and deep telluric or stellar absorption troughs.</li>
+<li><strong>Horne (1986) tolerance:</strong> Because <code>build_spatial_profile</code> constructs an empirical, normalized spatial profile <span class="math inline">\(P_{x,\lambda}\)</span> directly from median-combined high-S/N slices aligned to <code>trace(col)</code>, minor sub-pixel trace wobble is naturally absorbed into the spatial profile rather than corrupting the extracted flux.</li>
+<li><strong>Clean scriptability:</strong> Keeping trace fitting non-interactive by default ensures batch reduction scripts and Jupyter <em>“Run All”</em> workflows execute cleanly without stalling for manual clicks.</li>
+</ul>
+</div>
+</div>
 </section>
 <section id="parallel-sky-background-estimation-extract_sky_background" class="level3">
 <h3 class="anchored" data-anchor-id="parallel-sky-background-estimation-extract_sky_background">2. Parallel Sky Background Estimation (<code>extract_sky_background</code>)</h3>
